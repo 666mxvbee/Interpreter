@@ -142,6 +142,4 @@ public sealed class InterpreterEngine
         RuntimeValue destination = _expressionEvaluator.Evaluate(statement.Destination);
         destination.SetElement(index.AsInteger(), value);
     }
-
-    private sealed record ExitScopeStatement : Statement;
 }
