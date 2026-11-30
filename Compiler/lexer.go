@@ -27,6 +27,11 @@ const (
 	TokRBracket
 	TokComma
 	TokDot
+	TokArrow
+	TokPipe
+	TokAt
+	TokWildcard
+	TokHash
 )
 
 type Token struct {
@@ -49,6 +54,7 @@ func (t Token) String() string {
 var keywords = map[string]bool{
 	"read": true, "write": true, "while": true, "do": true, "for": true,
 	"if": true, "elif": true, "else": true, "skip": true, "length": true,
+	"switch": true, "case": true,
 }
 
 var binops = []string{"!!", "&&", "==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/", "%", ":"}
@@ -56,6 +62,7 @@ var binops = []string{"!!", "&&", "==", "!=", "<=", ">=", "<", ">", "+", "-", "*
 var singles = map[rune]Kind{
 	'(': TokLParen, ')': TokRParen, '{': TokLBrace, '}': TokRBrace, ';': TokSemi, '=': TokAssign,
 	'[': TokLBracket, ']': TokRBracket, ',': TokComma, '.': TokDot,
+	'|': TokPipe, '@': TokAt, '_': TokWildcard, '#': TokHash,
 }
 
 type Lexer struct {
@@ -188,6 +195,12 @@ func (lx *Lexer) next() (Token, error) {
 			return tok, fmt.Errorf("%d:%d: constant %s is too large", tok.Line, tok.Col, tok.Text)
 		}
 		tok.Kind, tok.Num = TokConst, int64(n)
+		return tok, nil
+	}
+	if lx.hasPrefix("->") {
+		lx.advance()
+		lx.advance()
+		tok.Kind, tok.Text = TokArrow, "->"
 		return tok, nil
 	}
 	for _, op := range binops {
