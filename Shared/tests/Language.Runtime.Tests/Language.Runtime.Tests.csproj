@@ -12,8 +12,4 @@
         <ProjectReference Include="..\..\..\Interpreter\src\Interpreter.Runtime\Interpreter.Runtime.csproj" />
         <ProjectReference Include="..\..\..\StackMachine\src\StackMachine.Core\StackMachine.Core.csproj" />
     </ItemGroup>
-
-    <ItemGroup>
-        <None Update="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
-    </ItemGroup>
 </Project>

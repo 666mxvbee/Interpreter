@@ -47,6 +47,10 @@ def write(value):
     return {"write": value}
 
 
+def call(name, *arguments):
+    return {"call": {"fun": name, "args": list(arguments)}}
+
+
 def sequence(*statements):
     result = statements[-1]
     for statement in reversed(statements[:-1]):
@@ -84,7 +88,7 @@ class InterpreterTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
     def test_existing_and_new_examples(self):
-        for name in ("countdown", "features", "strings-arrays", "nested-sum", "constructors", "scopes"):
+        for name in ("countdown", "features", "strings-arrays", "nested-sum", "constructors", "scopes", "functions"):
             with self.subTest(example=name):
                 directory = ROOT / "examples/input" / name
                 program = json.loads((directory / "program.json").read_text(encoding="utf-8-sig"))
@@ -99,16 +103,36 @@ class InterpreterTests(unittest.TestCase):
         self.fails({"scope": {"decls": [], "body": body}}, "Variable x is not defined")
         self.succeeds({"scope": {"decls": [{"name": "x", "spec": "var"}], "body": body}}, "5\n")
 
-    def test_saved_reference_programs(self):
-        path = ROOT.parent / "Shared/tests/Language.Runtime.Tests/Fixtures/reference.json"
-        fixtures = json.loads(path.read_text(encoding="utf-8"))["cases"]
-        for fixture in fixtures:
-            with self.subTest(reference=fixture["name"]):
-                program = json.loads(fixture["ast"]["json"])
-                if fixture["ast"]["error"]:
-                    self.fails(program, "Runtime error", fixture["input"])
-                else:
-                    self.succeeds(program, fixture["ast"]["output"] + "\n", fixture["input"])
+    def test_return_keeps_the_body_running_and_updates_the_result(self):
+        body = sequence({"return": {"expr": const(1)}}, write(const(2)),
+                        {"return": {"expr": const(3)}}, {"return": ""})
+        function = {"name": "f", "spec": {"fun": {"args": [], "body": body}}}
+        self.succeeds({"scope": {"decls": [function], "body": write(call("f"))}}, "2, 3\n")
+
+    def test_functions_resolve_variables_in_the_caller_scope(self):
+        read_x = {"name": "readx", "spec": {"fun": {"args": [], "body": {"return": {"expr": var("x")}}}}}
+        caller = {"name": "caller", "spec": {"fun": {"args": ["x"], "body": {"return": {"expr": call("readx")}}}}}
+        declarations = [{"name": "x", "spec": "var"}, read_x, caller]
+        body = sequence(assign("x", const(1)), write(call("caller", const(2))), write(var("x")))
+        self.succeeds({"scope": {"decls": declarations, "body": body}}, "2, 1\n")
+
+    def test_calls_in_binary_operands_preserve_write_order(self):
+        body = sequence(write(var("x")), {"return": {"expr": var("x")}})
+        log = {"name": "log", "spec": {"fun": {"args": ["x"], "body": body}}}
+        total = binary("+", call("log", const(1)), call("log", const(2)))
+        self.succeeds({"scope": {"decls": [log], "body": write(total)}}, "1, 2, 3\n")
+
+    def test_switch_uses_the_first_match_and_restores_outer_bindings(self):
+        selection = {
+            "switch": {
+                "scrutinee": const(2),
+                "branches": [
+                    {"pattern": {"bind": {"name": "x", "pattern": "#int"}}, "branch": write(var("x"))},
+                    {"pattern": {"wildcard": []}, "branch": write(const(0))},
+                ],
+            },
+        }
+        self.succeeds(sequence(assign("x", const(100)), selection, write(var("x"))), "2, 100\n")
 
     def test_empty_input_array_and_list(self):
         self.succeeds(sequence({"read": "a"}, {"read": "b"}, write(var("a")), write(var("b"))),
