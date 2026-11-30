@@ -59,6 +59,11 @@ public sealed class InterpreterEngine
                     pending.Push(sequence.Right);
                     pending.Push(sequence.Left);
                     break;
+                case ScopeStatement scope:
+                    _state.PushDeclarationScope(scope.Declarations);
+                    pending.Push(new ExitScopeStatement());
+                    pending.Push(scope.Body);
+                    break;
                 case AssignmentStatement assignment:
                     _state.SetValue(assignment.Destination, _expressionEvaluator.Evaluate(assignment.Source));
                     break;
