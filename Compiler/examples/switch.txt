@@ -1,0 +1,6 @@
+{
+    switch (Pair(1, [2, 3])) {
+        case Pair(x @ #int, [y, _]) -> write(x + y);
+        | case _ -> write(0);
+    }
+}

@@ -40,6 +40,7 @@ var kindNames = map[Kind]string{
 	TokLBrace: `"{"`, TokRBrace: `"}"`, TokSemi: `";"`,
 	TokLBracket: `"["`, TokRBracket: `"]"`, TokComma: `","`, TokDot: `"."`,
 	TokString: "string", TokCharacter: "character", TokConstructor: "constructor",
+	TokArrow: `"->"`, TokPipe: `"|"`, TokAt: `"@"`, TokWildcard: `"_"`, TokHash: `"#"`,
 }
 
 func (p *Parser) peek() Token { return p.toks[p.pos] }
@@ -136,6 +137,8 @@ func (p *Parser) parseStmt() Stmt {
 			return p.parseFor()
 		case "if":
 			return p.parseIf()
+		case "switch":
+			return p.parseSwitch()
 		case "skip":
 			p.next()
 			p.accept(TokSemi, "")
@@ -316,22 +319,39 @@ func (p *Parser) parsePostfix() Expr {
 	}
 }
 
-func (p *Parser) parseItems(closing Kind, allowEmpty bool) []Expr {
-	var items []Expr
+func parseItems[T any](p *Parser, closing Kind, allowEmpty bool, parseItem func() T) []T {
+	var items []T
 	if p.is(closing, "") {
 		if !allowEmpty {
-			p.fail(p.peek(), "expected at least one expression")
+			p.fail(p.peek(), "expected at least one item")
 		}
 		p.next()
 		return items
 	}
 	for {
-		items = append(items, p.parseExpr())
+		items = append(items, parseItem())
 		if p.accept(closing, "") {
 			return items
 		}
 		p.expect(TokComma, "")
 	}
+}
+
+func (p *Parser) integerLiteral(t Token) int {
+	number := t
+	if t.Kind == TokBinop {
+		number = p.expect(TokConst, "")
+		if t.End != number.Start {
+			p.fail(t, "a sign must be adjacent to its integer literal")
+		}
+		if t.Text == "-" {
+			number.Num = -number.Num
+		}
+	}
+	if number.Num < minInteger || number.Num > maxInteger {
+		p.fail(number, "constant is outside the signed 32-bit range")
+	}
+	return int(number.Num)
 }
 
 func (p *Parser) parsePrimary() Expr {
@@ -342,40 +362,23 @@ func (p *Parser) parsePrimary() Expr {
 	case TokIdent:
 		return Var{Name: t.Text}
 	case TokConst, TokCharacter:
-		if t.Num < minInteger || t.Num > maxInteger {
-			p.fail(t, "constant is outside the signed 32-bit range")
-		}
-		return Const{Value: int(t.Num)}
+		return Const{Value: p.integerLiteral(t)}
 	case TokBinop:
-		if t.Text == "-" {
-			number := p.expect(TokConst, "")
-			if t.End != number.Start {
-				p.fail(t, "a sign must be adjacent to its integer literal")
-			}
-			return Const{Value: int(-number.Num)}
-		}
-		if t.Text == "+" && p.allowEmptyArrays {
-			number := p.expect(TokConst, "")
-			if t.End != number.Start {
-				p.fail(t, "a sign must be adjacent to its integer literal")
-			}
-			if number.Num > maxInteger {
-				p.fail(number, "constant is outside the signed 32-bit range")
-			}
-			return Const{Value: int(number.Num)}
+		if t.Text == "-" || (t.Text == "+" && p.allowEmptyArrays) {
+			return Const{Value: p.integerLiteral(t)}
 		}
 	case TokString:
 		return String{Value: t.Text}
 	case TokConstructor:
 		var arguments []Expr
 		if p.accept(TokLParen, "") {
-			arguments = p.parseItems(TokRParen, p.allowEmptyArrays)
+			arguments = parseItems(p, TokRParen, p.allowEmptyArrays, p.parseExpr)
 		}
 		return SExpression{Name: t.Text, Arguments: arguments}
 	case TokLBracket:
-		return Array{Elements: p.parseItems(TokRBracket, p.allowEmptyArrays)}
+		return Array{Elements: parseItems(p, TokRBracket, p.allowEmptyArrays, p.parseExpr)}
 	case TokLBrace:
-		items := p.parseItems(TokRBrace, true)
+		items := parseItems(p, TokRBrace, true, p.parseExpr)
 		var result Expr = SExpression{Name: "nil"}
 		for i := len(items) - 1; i >= 0; i-- {
 			result = SExpression{Name: "cons", Arguments: []Expr{items[i], result}}
