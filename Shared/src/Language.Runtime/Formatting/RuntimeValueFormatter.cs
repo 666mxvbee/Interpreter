@@ -100,7 +100,8 @@ public static class RuntimeValueFormatter
                 break;
 
             default:
-                throw new LanguageRuntimeException($"Unsupported value type {item.Value.GetType().Name}");
+                result.Append(item.Value.GetDisplayText());
+                break;
         }
     }
 
