@@ -216,13 +216,13 @@ From the repository root, pass the emitted JSON to the C# stack machine:
 dotnet run --project StackMachine/src/StackMachine.Cli -- Compiler/output/nested-sum.json Interpreter/examples/input/nested-sum/input.txt
 ```
 
-The cross-language runner builds the Go compiler in a temporary directory and
-checks its generated JSON with the C# machine and the saved reference results:
+The cross-language runner builds the Go compiler in a temporary directory.
+It compares the output of the built-in Go VM and the C# stack machine.
 
 ```sh
 python tests/integration.py --no-build
 ```
 
 Run that command from the repository root after building `Interpreter.slnx`.
-The runner also checks the matching AST fixtures, structured input, nested
+The runner also checks examples with a matching JSON AST, structured input, nested
 loops, nested sums, compile-only behavior, and failures without partial output.

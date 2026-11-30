@@ -77,8 +77,8 @@ The formatting command should produce no output.
 
 The integration runner builds a temporary Go executable, compiles source
 programs, and compares Go VM output with the C# machine running the emitted
-JSON. Matching saved AST fixtures are also executed by the C# interpreter.
-The reference snapshot contains 39 programs; normal tests need no network.
+JSON. For examples with a matching JSON AST, it also checks the C# interpreter.
+The tests run offline.
 Use `--go`, `--dotnet`, or `--compiler` to select alternative executables.
 
 Depth limits are documented in each project's README. Go and C# use different
@@ -89,7 +89,7 @@ controlled nesting limits; cycles and excessive depth produce diagnostics.
 [GitHub Actions](./.github/workflows/ci.yml) runs on pull requests, pushes to
 `main` and `hw`, and manual dispatches:
 
-- C# builds, unit/reference tests, and CLI regressions on Linux and Windows.
+- C# builds, unit tests, and CLI regressions on Linux and Windows.
 - C# formatting verification on Linux.
 - Go formatting, build, vet, and tests on Linux.
 - Cross-language integration tests on Linux after the C# and Go checks pass.

@@ -69,7 +69,7 @@ formatted.
 - Cycles detected during output or comparison throw `LanguageRuntimeException`.
   Shared children in an acyclic graph do not count as cycles.
 
-## Tests and reference fixtures
+## Tests
 
 From the repository root:
 
@@ -82,11 +82,3 @@ python StackMachine/tests/regression.py --no-build
 
 The test project covers shared APIs, AST evaluation, machine execution, repeated
 machine runs, validation, depth limits, aliasing, and error propagation.
-
-`tests/Language.Runtime.Tests/Fixtures/reference.json` contains 39 saved source
-programs with their generated AST, machine instructions, output, and errors.
-The reference runtime snapshot was captured on 2026-10-25; the fixture metadata
-records page URLs and the reference script's SHA-256 hash. Compatibility tests
-exercise both executors against this snapshot without network calls or Go
-binaries. The CLI regressions reuse the same cases to check observable output
-and exit behavior.
