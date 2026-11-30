@@ -84,7 +84,7 @@ class InterpreterTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
     def test_existing_and_new_examples(self):
-        for name in ("countdown", "features", "strings-arrays", "nested-sum", "constructors"):
+        for name in ("countdown", "features", "strings-arrays", "nested-sum", "constructors", "scopes"):
             with self.subTest(example=name):
                 directory = ROOT / "examples/input" / name
                 program = json.loads((directory / "program.json").read_text(encoding="utf-8-sig"))
@@ -92,6 +92,12 @@ class InterpreterTests(unittest.TestCase):
                 input_text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
                 expected = (ROOT / "examples/output" / (name + ".txt")).read_text(encoding="utf-8-sig")
                 self.succeeds(program, expected.rstrip("\n") + "\n", input_text, input_file=True)
+
+    def test_declarations_are_required_inside_scope(self):
+        body = sequence(assign("x", const(5)), write(var("x")))
+        self.succeeds(body, "5\n")
+        self.fails({"scope": {"decls": [], "body": body}}, "Variable x is not defined")
+        self.succeeds({"scope": {"decls": [{"name": "x", "spec": "var"}], "body": body}}, "5\n")
 
     def test_saved_reference_programs(self):
         path = ROOT.parent / "Shared/tests/Language.Runtime.Tests/Fixtures/reference.json"

@@ -1,0 +1,41 @@
+{
+  "scope": {
+    "decls": [
+      { "name": "x", "spec": "var" }, { "name": "y", "spec": "var" }
+    ],
+    "body": {
+      "seq": {
+        "left": { "assn": { "dst": "y", "src": { "const": 3 } } },
+        "right": {
+          "seq": {
+            "left": { "assn": { "dst": "x", "src": { "const": 100 } } },
+            "right": {
+              "seq": {
+                "left": {
+                  "scope": {
+                    "decls": [ { "name": "x", "spec": "var" } ],
+                    "body": {
+                      "seq": {
+                        "left": {
+                          "assn": { "dst": "x", "src": { "const": 2 } }
+                        },
+                        "right": {
+                          "write": {
+                            "binop": "+",
+                            "left": { "var": "x" },
+                            "right": { "var": "y" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "right": { "write": { "var": "x" } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
