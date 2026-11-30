@@ -50,6 +50,7 @@ public static partial class AstJsonParser
             "do" => ParseDoWhile(property.Value, propertyPath),
             "if" => ParseIf(property.Value, propertyPath),
             "switch" => ParseSwitch(property.Value, propertyPath),
+            "scope" => ParseScope(property.Value, propertyPath),
 
             _ => throw new AstJsonException(
                 $"{path}: unknown statement {property.Name}"),

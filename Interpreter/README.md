@@ -15,11 +15,12 @@ dotnet build Interpreter.slnx
 dotnet run --project Interpreter/src/Interpreter.Cli -- <program.json> [input.txt]
 ~~~
 
-The second argument is a file path. Without it, input is read from stdin until
+The optional `input.txt` argument is a file path. Without it, input is read from stdin until
 EOF. The entire input is validated before execution, including unused values.
 An empty input file is valid when the program does not execute `read`.
 
 ~~~sh
+dotnet run --project Interpreter/src/Interpreter.Cli -- Interpreter/examples/input/scopes/program.json Interpreter/examples/input/scopes/input.txt
 dotnet run --project Interpreter/src/Interpreter.Cli -- Interpreter/examples/input/features/program.json Interpreter/examples/input/features/input.txt
 dotnet run --project Interpreter/src/Interpreter.Cli -- Interpreter/examples/input/constructors/program.json Interpreter/examples/input/constructors/input.txt
 ~~~
@@ -55,7 +56,7 @@ execution, or perform I/O. For example:
 | Constructor | `{"sexp": "Cons", "args": [{"const": 1}, {"sexp": "Nil", "args": []}]}` |
 
 Statements include `"skip"`, `seq`, `assn`, `set`, `read`, `write`, `if`,
-`while`, `do`, and `switch`. Element assignment uses:
+`while`, `do`, `switch`, and `scope`. Element assignment uses:
 
 ~~~json
 {
@@ -78,9 +79,52 @@ the index expression before its source. Element assignment evaluates the value,
 then the index expression, then the destination, before checking the index type
 and bounds. These choices preserve the reference's error order.
 
-## Switch and pattern matching
+## Local variable declarations
 
-The C# AST interpreter supports `switch` from the
+A `scope` node lists its variable declarations in `decls` and stores the
+executable statements in `body`. For example, this AST declares `x` and
+prints its initial value, `0`.
+
+~~~json
+{
+  "scope": {
+    "decls": [{"name": "x", "spec": "var"}],
+    "body": {"write": {"var": "x"}}
+  }
+}
+~~~
+
+Each entry to a scope creates fresh bindings initialized to `0`. The reference
+frontend puts explicit initializers in `body` as assignment statements. The
+interpreter runs those assignments in the order given by the AST. Repeated
+declarations of the same name in one scope share a binding.
+
+Reads and assignments find the nearest binding, including variables introduced
+by a matching `case`. A block can shadow an outer binding. Its local names
+go out of scope when the block finishes. Within an active `scope`, assignment
+and `read` require an existing binding. Outside explicit scopes, either can
+still create a global variable as in earlier AST programs. Both forms use the
+same CLI command.
+
+The current reference requires declarations even for an exported AST without
+a `scope` node. Such an export can be identical to an earlier AST that creates
+variables implicitly. To require declarations for a whole AST body, put it in
+a `scope` node and list the declared names in `decls`.
+
+The `scopes` example is exported from this source and prints `5, 100`.
+
+~~~text
+{
+    var x = 100, y = 3;
+    {
+        var x = 2;
+        write(x + y);
+    }
+    write(x);
+}
+~~~
+
+## Switch and pattern matching
 
 ~~~text
 {
@@ -153,10 +197,9 @@ inner pattern matches.
 `RuntimeState` maintains a stack of dictionaries. Pattern variables belong to
 a temporary scope, shadow outer variables, and disappear on leaving the branch.
 Nested switches add nested scopes. Assignment and `read` update the nearest
-existing binding; a previously unknown name is created in the global scope,
-matching the reference. Mutations through bound strings, arrays, and
-S-expressions remain visible through their other references. Scope cleanup also
-runs after execution errors. Ordinary blocks do not introduce new scopes.
+binding. Mutations through bound strings, arrays, and S-expressions remain
+visible through their other references. Scope cleanup also runs after
+execution errors.
 
 Pattern matching uses an explicit work stack and the existing runtime depth
 limit. Pattern JSON uses the existing strict shape validation and JSON depth
@@ -248,6 +291,6 @@ Build first when using `--no-build`. Omit it to let the Python runner build the
 root solution. The runner obtains the executable path from MSBuild; use
 `--dll <path>` for another build output or `--dotnet <path>` for another SDK.
 
-Tests cover CLI behavior, existing examples, generated nested sums, shared
-runtime operations, and saved reference AST/SM programs. Reference fixtures are
-local; tests do not access the website or invoke the Go compiler.
+Tests cover CLI behavior, existing examples, generated nested sums, and shared
+runtime operations. Saved reference ASTs exercise local scopes and programs
+with implicit global variables. These tests run offline.
