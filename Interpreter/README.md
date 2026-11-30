@@ -21,6 +21,7 @@ An empty input file is valid when the program does not execute `read`.
 
 ~~~sh
 dotnet run --project Interpreter/src/Interpreter.Cli -- Interpreter/examples/input/scopes/program.json Interpreter/examples/input/scopes/input.txt
+dotnet run --project Interpreter/src/Interpreter.Cli -- Interpreter/examples/input/functions/program.json Interpreter/examples/input/functions/input.txt
 dotnet run --project Interpreter/src/Interpreter.Cli -- Interpreter/examples/input/features/program.json Interpreter/examples/input/features/input.txt
 dotnet run --project Interpreter/src/Interpreter.Cli -- Interpreter/examples/input/constructors/program.json Interpreter/examples/input/constructors/input.txt
 ~~~
@@ -54,9 +55,10 @@ execution, or perform I/O. For example:
 | Element | `{"elem": {"var": "a"}, "index": {"const": 0}}` |
 | Length | `{"length": {"var": "a"}}` |
 | Constructor | `{"sexp": "Cons", "args": [{"const": 1}, {"sexp": "Nil", "args": []}]}` |
+| Function call | `{"call": {"fun": "fact", "args": [{"const": 5}]}}` |
 
 Statements include `"skip"`, `seq`, `assn`, `set`, `read`, `write`, `if`,
-`while`, `do`, `switch`, and `scope`. Element assignment uses:
+`while`, `do`, `switch`, `scope`, `call`, and `return`. Element assignment uses:
 
 ~~~json
 {
@@ -74,14 +76,16 @@ Array literals must be non-empty, matching the source grammar; empty arrays in
 input are supported. Constructor argument lists may be empty.
 
 `Interpreter.Runtime` evaluates the parsed objects using explicit work stacks.
-Binary expressions evaluate the right operand first; element access evaluates
-the index expression before its source. Element assignment evaluates the value,
-then the index expression, then the destination, before checking the index type
-and bounds. These choices preserve the reference's error order.
+Inside explicit scopes and function calls, binary operands evaluate left to
+right. Element access evaluates the source before the index. Element assignment
+evaluates the destination, index, and value in that order before checking the
+index type and bounds. Outside those scopes, the earlier AST order still applies.
+Binary expressions start with the right operand, element access starts with the
+index, and element assignment evaluates the value, index, and destination.
 
 ## Local variable declarations
 
-A `scope` node lists its variable declarations in `decls` and stores the
+A `scope` node lists its declarations in `decls` and stores the
 executable statements in `body`. For example, this AST declares `x` and
 prints its initial value, `0`.
 
@@ -94,8 +98,8 @@ prints its initial value, `0`.
 }
 ~~~
 
-Each entry to a scope creates fresh bindings initialized to `0`. The reference
-frontend puts explicit initializers in `body` as assignment statements. The
+Each entry to a scope creates fresh bindings. Variables start at `0`. The
+reference frontend puts explicit initializers in `body` as assignment statements. The
 interpreter runs those assignments in the order given by the AST. Repeated
 declarations of the same name in one scope share a binding.
 
@@ -123,6 +127,40 @@ The `scopes` example is exported from this source and prints `5, 100`.
     write(x);
 }
 ~~~
+
+## Functions
+
+Declare a function with `fun`. The `functions` example prints `120`.
+
+~~~text
+{
+    fun fact(n) {
+        if (n <= 1) {
+            return 1;
+        } else {
+            return n * fact(n - 1);
+        }
+    }
+    write(fact(5));
+}
+~~~
+
+A function declaration appears in `scope.decls`. Its `spec` contains
+`{"fun": {"args": ["n"], "body": ...}}` with the parameter names and the body
+statement. The interpreter installs all declarations before running the
+scope body, so functions can call themselves and one another.
+
+The same `call` node works as an expression or a statement. The interpreter
+resolves the name and checks the argument count before evaluating the arguments
+from left to right. Each call creates fresh parameter bindings. Name lookup uses
+the scopes active at the time of the call, including the caller's local bindings.
+Functions can be assigned to variables, passed as arguments, and returned. A
+later assignment to a name that already holds a function raises a runtime error.
+
+`return expr;` records a result in the active call and execution continues
+through the body. `return;` is a no-op. A call starts with result `0`, and a
+call statement discards the result when the body finishes. In JSON, these two
+return forms are `{"return": {"expr": ...}}` and `{"return": ""}`.
 
 ## Switch and pattern matching
 
@@ -208,10 +246,6 @@ string equal to `"#int"`, `"#string"`, `"#array"`, or `"#sexp"` identically;
 these four JSON strings are interpreted as type patterns because their original
 source spelling cannot be recovered from the exported AST.
 
-The compatibility tests run saved JSON ASTs and results from the pinned
-reference snapshot, including nested bindings, lists, mutation through aliases,
-and match failures.
-
 ## Values and operations
 
 - Integers are signed 32-bit values. Addition, subtraction, and multiplication
@@ -266,9 +300,10 @@ Exit codes: `0` success; `1` invalid file, JSON, AST, input, or execution;
 
 JSON AST nesting is limited to 512 JSON containers. Input, expression evaluation,
 output, and value comparison use explicit stacks and a nesting limit of 4096.
-Long statement sequences execute without recursive calls. Cycles encountered
-during formatting or array comparison produce controlled errors; repeated
-references to an acyclic child remain valid.
+Long statement sequences execute without recursive calls. At most 256 function
+calls can be active at once. Exceeding the limit produces a language error.
+Cycles encountered during formatting or array comparison produce controlled
+errors. Repeated references to an acyclic child remain valid.
 
 ~~~sh
 dotnet run --project Interpreter/src/Interpreter.Cli -- Interpreter/examples/input/nested-sum/program.json Interpreter/examples/input/nested-sum/input.txt
@@ -291,6 +326,6 @@ Build first when using `--no-build`. Omit it to let the Python runner build the
 root solution. The runner obtains the executable path from MSBuild; use
 `--dll <path>` for another build output or `--dotnet <path>` for another SDK.
 
-Tests cover CLI behavior, existing examples, generated nested sums, and shared
-runtime operations. Saved reference ASTs exercise local scopes and programs
-with implicit global variables. These tests run offline.
+Tests cover CLI behavior, runnable examples, generated nested sums, and shared
+runtime operations. Regression cases exercise local scopes, function calls,
+switch branches, and implicit global variables. These tests run offline.

@@ -2,6 +2,7 @@ using Interpreter.Ast.Statements;
 using Interpreter.Runtime.Evaluation;
 using Interpreter.Runtime.Exceptions;
 using Interpreter.Runtime.State;
+using Interpreter.Runtime.Values;
 using Language.Runtime.Formatting;
 using Language.Runtime.Input;
 using Language.Runtime.Values;
@@ -10,17 +11,21 @@ namespace Interpreter.Runtime;
 
 public sealed class InterpreterEngine
 {
+    private const int MaximumCallDepth = 256;
+
     private readonly RuntimeState _state;
     private readonly ExpressionEvaluator _expressionEvaluator;
     private readonly Queue<RuntimeValue> _input;
     private readonly TextWriter _output;
+    private readonly List<RuntimeValue> _writtenValues = new();
+    private int _callDepth;
 
     public InterpreterEngine(TextReader input, TextWriter output)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         _state = new RuntimeState();
-        _expressionEvaluator = new ExpressionEvaluator(_state);
+        _expressionEvaluator = new ExpressionEvaluator(_state, InvokeFunction);
         _input = new Queue<RuntimeValue>(ValueInputReader.Parse(input.ReadToEnd()));
         _output = output;
     }
@@ -29,21 +34,28 @@ public sealed class InterpreterEngine
     {
         ArgumentNullException.ThrowIfNull(statement);
         int scopeDepth = _state.ScopeDepth;
+        string? formattedOutput;
 
         try
         {
             ExecuteStatements(statement);
+            formattedOutput = _writtenValues.Count == 0 ? null : RuntimeValueFormatter.FormatOutput(_writtenValues);
         }
         finally
         {
             _state.RestoreScopeDepth(scopeDepth);
+            _writtenValues.Clear();
+        }
+
+        if (formattedOutput is not null)
+        {
+            _output.WriteLine(formattedOutput);
         }
     }
 
     private void ExecuteStatements(Statement statement)
     {
         var pending = new Stack<Statement>();
-        var output = new List<RuntimeValue>();
         pending.Push(statement);
 
         while (pending.TryPop(out Statement? current))
@@ -79,7 +91,17 @@ public sealed class InterpreterEngine
                     _state.SetValue(read.Destination, value);
                     break;
                 case WriteStatement write:
-                    output.Add(_expressionEvaluator.Evaluate(write.Value));
+                    _writtenValues.Add(_expressionEvaluator.Evaluate(write.Value));
+                    break;
+                case CallStatement call:
+                    _ = _expressionEvaluator.Evaluate(call.Call);
+                    break;
+                case ReturnStatement result:
+                    if (result.Value is { } valueExpression)
+                    {
+                        _state.SetReturnValue(_expressionEvaluator.Evaluate(valueExpression));
+                    }
+
                     break;
                 case IfStatement conditional:
                     pending.Push(_expressionEvaluator.Evaluate(conditional.Condition).AsInteger() != 0
@@ -105,11 +127,28 @@ public sealed class InterpreterEngine
                     throw new InterpreterRuntimeException($"Unsupported statement type {current.GetType().Name}");
             }
         }
+    }
 
-        if (output.Count > 0)
+    private RuntimeValue InvokeFunction(FunctionValue function, RuntimeValue[] arguments)
+    {
+        if (_callDepth >= MaximumCallDepth)
         {
-            string formatted = RuntimeValueFormatter.FormatOutput(output);
-            _output.WriteLine(formatted);
+            throw new InterpreterRuntimeException($"Function call depth limit of {MaximumCallDepth} exceeded");
+        }
+
+        int scopeDepth = _state.ScopeDepth;
+        _callDepth++;
+
+        try
+        {
+            _state.PushCallScope(function.Declaration.Parameters, arguments);
+            ExecuteStatements(function.Declaration.Body);
+            return _state.GetReturnValue();
+        }
+        finally
+        {
+            _state.RestoreScopeDepth(scopeDepth);
+            _callDepth--;
         }
     }
 
@@ -137,9 +176,12 @@ public sealed class InterpreterEngine
 
     private void ExecuteSet(SetStatement statement)
     {
-        RuntimeValue value = _expressionEvaluator.Evaluate(statement.Value);
+        bool leftToRight = _state.HasDeclarationScope;
+        RuntimeValue first = _expressionEvaluator.Evaluate(leftToRight ? statement.Destination : statement.Value);
         RuntimeValue index = _expressionEvaluator.Evaluate(statement.Index);
-        RuntimeValue destination = _expressionEvaluator.Evaluate(statement.Destination);
+        RuntimeValue last = _expressionEvaluator.Evaluate(leftToRight ? statement.Value : statement.Destination);
+        RuntimeValue destination = leftToRight ? first : last;
+        RuntimeValue value = leftToRight ? last : first;
         destination.SetElement(index.AsInteger(), value);
     }
 }

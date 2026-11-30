@@ -51,6 +51,8 @@ public static partial class AstJsonParser
             "if" => ParseIf(property.Value, propertyPath),
             "switch" => ParseSwitch(property.Value, propertyPath),
             "scope" => ParseScope(property.Value, propertyPath),
+            "call" => new CallStatement(ParseCall(property.Value, propertyPath)),
+            "return" => ParseReturn(property.Value, propertyPath),
 
             _ => throw new AstJsonException(
                 $"{path}: unknown statement {property.Name}"),
@@ -150,6 +152,12 @@ public static partial class AstJsonParser
         string path)
     {
         EnsureObject(element, path);
+
+        if (element.TryGetProperty("call", out JsonElement call))
+        {
+            EnsureObjectPropertyCount(element, path, 1);
+            return ParseCall(call, $"{path}.call");
+        }
 
         if (element.TryGetProperty("sexp", out JsonElement tag))
         {

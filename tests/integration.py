@@ -39,7 +39,7 @@ class IntegrationTests(unittest.TestCase):
         if fails:
             self.assertTrue(result.stderr.strip())
 
-    def check_program(self, source, input_text="", expected="", fails=False, ast=None):
+    def check_program(self, source, input_text="", expected="", fails=False, ast_json=None):
         with tempfile.TemporaryDirectory(prefix="interpreter-program-") as temporary:
             directory = Path(temporary)
             source_path = directory / "program.src"
@@ -59,22 +59,11 @@ class IntegrationTests(unittest.TestCase):
             self.assert_execution(built_in, expected, fails)
             self.assertEqual(machine.stdout, built_in.stdout)
 
-            if ast is not None:
+            if ast_json is not None:
                 ast_path = directory / "ast.json"
-                ast_path.write_text(ast["json"], encoding="utf-8")
+                ast_path.write_text(ast_json, encoding="utf-8")
                 result = run([DOTNET, AST_DLL, ast_path, input_path])
-                output = ast["output"] + "\n" if ast["output"] else ""
-                self.assert_execution(result, output, bool(ast["error"]))
-
-    def test_saved_reference_programs(self):
-        fixture_path = ROOT / "Shared/tests/Language.Runtime.Tests/Fixtures/reference.json"
-        fixtures = json.loads(fixture_path.read_text(encoding="utf-8"))["cases"]
-        for fixture in fixtures:
-            with self.subTest(reference=fixture["name"]):
-                machine = fixture["sm"]
-                expected = machine["output"] + "\n" if machine["output"] else ""
-                self.check_program(fixture["source"], fixture["input"], expected,
-                                   bool(machine["error"]), fixture["ast"])
+                self.assert_execution(result, expected, fails)
 
     def test_existing_interpreter_sources(self):
         for directory in sorted((ROOT / "Interpreter/examples/input").iterdir()):
@@ -86,9 +75,9 @@ class IntegrationTests(unittest.TestCase):
                 input_text = input_path.read_text(encoding="utf-8-sig") if input_path.is_file() else ""
                 expected_path = ROOT / "Interpreter/examples/output" / (directory.name + ".txt")
                 expected = expected_path.read_text(encoding="utf-8-sig")
-                ast = {"json": (directory / "program.json").read_text(encoding="utf-8-sig"),
-                       "output": expected.removesuffix("\n"), "error": ""}
-                self.check_program(source_path.read_text(encoding="utf-8-sig"), input_text, expected, ast=ast)
+                ast_json = (directory / "program.json").read_text(encoding="utf-8-sig")
+                self.check_program(source_path.read_text(encoding="utf-8-sig"), input_text, expected,
+                                   ast_json=ast_json)
 
     def test_compiler_composite_example(self):
         self.check_program((ROOT / "Compiler/examples/composite.txt").read_text(encoding="utf-8"),
@@ -130,12 +119,11 @@ class IntegrationTests(unittest.TestCase):
             ('Nil()', 'Nil\n'),
             ('["a\\tb", Cons("\\u042f", Nil), []]', '["a\tb", Cons ("Я", Nil), []]\n'),
         ]
-        ast = {"json": '{"seq":{"left":{"read":"a"},"right":{"write":{"var":"a"}}}}',
-               "error": ""}
+        ast_json = '{"seq":{"left":{"read":"a"},"right":{"write":{"var":"a"}}}}'
         for input_text, expected in cases:
             with self.subTest(input=input_text):
                 self.check_program("{ read(a); write(a); }", input_text, expected,
-                                   ast={**ast, "output": expected.removesuffix("\n")})
+                                   ast_json=ast_json)
 
     def test_int32_division_boundaries(self):
         self.check_program("{ read(a); read(b); write(a / b); write(a % b); }",

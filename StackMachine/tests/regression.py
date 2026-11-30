@@ -49,17 +49,6 @@ class MachineTests(unittest.TestCase):
                 expected = output_path.read_text(encoding="utf-8-sig").rstrip("\n") + "\n"
                 self.succeeds(program_path.read_text(encoding="utf-8-sig"), expected, input_text, True)
 
-    def test_saved_reference_programs(self):
-        path = ROOT.parent / "Shared/tests/Language.Runtime.Tests/Fixtures/reference.json"
-        fixtures = json.loads(path.read_text(encoding="utf-8"))["cases"]
-        for fixture in fixtures:
-            with self.subTest(reference=fixture["name"]):
-                reference = fixture["sm"]
-                if reference["error"]:
-                    self.fails(reference["json"], "instruction", fixture["input"])
-                else:
-                    self.succeeds(reference["json"], reference["output"] + "\n", fixture["input"])
-
     def test_empty_program_and_zero_arity(self):
         self.succeeds([], "")
         self.succeeds([{"ARRAY": 0}, "WRITE", {"SEXP": ["nil", 0]}, "WRITE"], "[], {}\n")

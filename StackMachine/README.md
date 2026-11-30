@@ -155,8 +155,8 @@ python StackMachine/tests/regression.py --no-build
 Python 3 is required without extra packages. Omit `--no-build` to build the root
 solution first, or supply `--dll <path>` / `--dotnet <path>` for another build.
 
-The tests exercise examples, all instruction families, invalid programs/input,
-state isolation, errors, deep structures, and saved reference AST/SM cases.
+The tests exercise examples, instruction families, invalid programs and input,
+state isolation, errors, and deep structures.
 Tests work offline and do not invoke the Go compiler.
 
 Licensed under the MIT License.

@@ -4,6 +4,11 @@ namespace Language.Runtime.Values;
 
 public abstract class RuntimeValue
 {
+    public virtual string GetDisplayText()
+    {
+        throw new LanguageRuntimeException($"Unsupported value type {GetType().Name}");
+    }
+
     public virtual int GetLength()
     {
         throw new LanguageRuntimeException("Length requires an array, string, or S-expression");
