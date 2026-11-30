@@ -100,8 +100,8 @@ internal static class PatternMatcher
     {
         return type switch
         {
-            PatternValueType.Integer => value is IntegerValue,
-            PatternValueType.String => value is StringValue,
+            PatternValueType.Number => value is IntegerValue,
+            PatternValueType.Text => value is StringValue,
             PatternValueType.Array => value is ArrayValue,
             PatternValueType.SExpression => value is SExpressionValue,
             _ => throw new InterpreterRuntimeException($"Unsupported pattern value type {type}"),

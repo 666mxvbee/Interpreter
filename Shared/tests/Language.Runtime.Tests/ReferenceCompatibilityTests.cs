@@ -17,23 +17,28 @@ public sealed class ReferenceCompatibilityTests
 {
     public static IEnumerable<object[]> Cases()
     {
-        using var document = JsonDocument.Parse(
-            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "reference.json")));
-
-        foreach (JsonElement item in document.RootElement.GetProperty("cases").EnumerateArray())
+        foreach (string fixture in new[] { "reference.json", "switch.json" })
         {
-            string name = item.GetProperty("name").GetString() ?? throw new InvalidDataException("Missing fixture name");
-            yield return new object[] { name, "ast" };
-            yield return new object[] { name, "sm" };
+            using JsonDocument document = ReadFixture(fixture);
+
+            foreach (JsonElement item in document.RootElement.GetProperty("cases").EnumerateArray())
+            {
+                string name = item.GetProperty("name").GetString() ?? throw new InvalidDataException("Missing fixture name");
+                yield return new object[] { fixture, name, "ast" };
+
+                if (item.TryGetProperty("sm", out _))
+                {
+                    yield return new object[] { fixture, name, "sm" };
+                }
+            }
         }
     }
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void ExecutionMatchesReference(string name, string executor)
+    public void ExecutionMatchesReference(string file, string name, string executor)
     {
-        using var document = JsonDocument.Parse(
-            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "reference.json")));
+        using JsonDocument document = ReadFixture(file);
         JsonElement fixture = document.RootElement.GetProperty("cases").EnumerateArray()
             .First(item => item.GetProperty("name").GetString() == name);
         JsonElement expected = fixture.GetProperty(executor);
@@ -75,5 +80,10 @@ public sealed class ReferenceCompatibilityTests
                 Assert.Equal(output, RuntimeValueFormatter.FormatOutput(engine.Execute(program, values)));
             }
         }
+    }
+
+    private static JsonDocument ReadFixture(string file)
+    {
+        return JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", file)));
     }
 }

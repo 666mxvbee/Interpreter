@@ -80,19 +80,18 @@ and bounds. These choices preserve the reference's error order.
 
 ## Switch and pattern matching
 
-The AST interpreter supports the reference `switch` extension observed on
-2026-11-06. This change applies to the C# AST interpreter only. The reference
-compiler does not yet compile `switch`; the Go compiler and both stack machines
-retain their existing instruction set.
+The C# AST interpreter supports `switch` from the
 
 ~~~text
 {
-    x = 100;
-    switch (Pair(1, 2)) {
-        case Pair(x, y) -> write(x + y);
-        | case _ -> write(0);
+    switch (100) {
+        case x ->
+            switch (Pair(1, 2)) {
+                case Pair(x, y) -> write(x + y);
+                | case _ -> write(0);
+            }
+            write(x);
     }
-    write(x);
 }
 ~~~
 
@@ -123,8 +122,8 @@ A standalone switch statement has this JSON shape:
 }
 ~~~
 
-This standalone JSON prints `3`; it omits the surrounding assignment and write
-from the source example. Patterns are distinct AST nodes from expressions:
+This standalone JSON prints `3`. It represents the inner switch from the
+source example. Patterns have their own AST node types:
 
 | Source pattern | JSON pattern |
 | --- | --- |
@@ -165,6 +164,10 @@ limit. The reference JSON format represents both a type pattern and a literal
 string equal to `"#int"`, `"#string"`, `"#array"`, or `"#sexp"` identically;
 these four JSON strings are interpreted as type patterns because their original
 source spelling cannot be recovered from the exported AST.
+
+The compatibility tests run saved JSON ASTs and results from the pinned
+reference snapshot, including nested bindings, lists, mutation through aliases,
+and match failures.
 
 ## Values and operations
 

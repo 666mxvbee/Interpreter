@@ -14,6 +14,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <None Update="Fixtures\reference.json" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 </Project>

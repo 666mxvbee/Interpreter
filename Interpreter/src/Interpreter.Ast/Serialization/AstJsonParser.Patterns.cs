@@ -44,8 +44,8 @@ public static partial class AstJsonParser
         {
             return element.GetString() switch
             {
-                "#int" => new TypePattern(PatternValueType.Integer),
-                "#string" => new TypePattern(PatternValueType.String),
+                "#int" => new TypePattern(PatternValueType.Number),
+                "#string" => new TypePattern(PatternValueType.Text),
                 "#array" => new TypePattern(PatternValueType.Array),
                 "#sexp" => new TypePattern(PatternValueType.SExpression),
                 string text => new StringPattern(text),
@@ -87,7 +87,7 @@ public static partial class AstJsonParser
         }
     }
 
-    private static IReadOnlyList<Pattern> ParsePatterns(JsonElement element, string path)
+    private static Pattern[] ParsePatterns(JsonElement element, string path)
     {
         if (element.ValueKind != JsonValueKind.Array)
         {

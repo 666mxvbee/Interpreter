@@ -2,8 +2,8 @@ namespace Interpreter.Ast.Patterns;
 
 public enum PatternValueType
 {
-    Integer,
-    String,
+    Number,
+    Text,
     Array,
     SExpression,
 }
