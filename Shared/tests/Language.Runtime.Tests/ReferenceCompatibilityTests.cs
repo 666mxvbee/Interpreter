@@ -17,7 +17,7 @@ public sealed class ReferenceCompatibilityTests
 {
     public static IEnumerable<object[]> Cases()
     {
-        foreach (string fixture in new[] { "reference.json", "switch.json" })
+        foreach (string fixture in new[] { "reference.json", "switch.json", "scopes.json" })
         {
             using JsonDocument document = ReadFixture(fixture);
 
@@ -62,7 +62,7 @@ public sealed class ReferenceCompatibilityTests
             else
             {
                 engine.Execute(program);
-                Assert.Equal(output + Environment.NewLine, destination.ToString());
+                Assert.Equal(output.Length == 0 ? string.Empty : output + Environment.NewLine, destination.ToString());
             }
         }
         else
