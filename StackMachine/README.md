@@ -57,10 +57,23 @@ property. Stack notation below places the top on the right.
 | `{"JMP": "L"}` | Jump to label |
 | `{"JZ": "L"}` | Pop integer; jump if zero |
 | `{"JNZ": "L"}` | Pop integer; jump if nonzero |
+| `"DUP"` | `..., value -> ..., value, value` |
+| `"DROP"` | `..., value -> ...` |
+| `{"PATT": "array"}` | Replace the top value with `1` if its type matches, or `0` otherwise. Also accepts `int`, `string`, and `sexp`. |
+| `{"PATT": {"tag": {"name": "Pair", "length": 2}}}` | Replace the top value with the result of checking its constructor tag and arity. |
+| `"SCOPE"` | Create a local scope for initializing bindings. |
+| `"ENTER"` | Finish initializing the current scope. |
+| `"LEAVE"` | Remove the current local scope, including during initialization. |
+| `"MF"` | Pop the value being matched and report a match failure. |
 
 `ARRAY` and `SEXP` accept nonnegative integer counts, including zero. They
 preserve element order and check stack size before allocating their result.
 `BINOP` pops the right operand before the left.
+
+`LD` looks up the nearest binding. During scope initialization, `ST` writes
+to the new scope. After `ENTER`, it updates the nearest existing binding or
+creates a global variable for a new name. These instructions let the CLI
+execute the JSON exported by the Go compiler for a `switch` program.
 
 For example, this program prints `[9, 2]`:
 

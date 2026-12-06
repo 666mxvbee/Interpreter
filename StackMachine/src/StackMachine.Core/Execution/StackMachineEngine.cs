@@ -1,4 +1,5 @@
 using Language.Runtime.Exceptions;
+using Language.Runtime.Formatting;
 using Language.Runtime.Values;
 using StackMachine.Core.Instructions;
 
@@ -107,10 +108,77 @@ public sealed class StackMachineEngine
             case null:
                 throw new LanguageRuntimeException("Instruction cannot be null");
             default:
-                throw new LanguageRuntimeException($"Unsupported instruction type {instruction.GetType().Name}");
+                ExecutePatternInstruction(instruction, state);
+                break;
         }
 
         state.MoveNext();
+    }
+
+    private static void ExecutePatternInstruction(Instruction instruction, MachineState state)
+    {
+        switch (instruction)
+        {
+            case DuplicateInstruction:
+                RuntimeValue top = Pop(state);
+                state.Push(top);
+                state.Push(top);
+                break;
+            case DropInstruction:
+                _ = Pop(state);
+                break;
+            case ScopeInstruction:
+                state.BeginScope();
+                break;
+            case EnterScopeInstruction:
+                state.EnterScope();
+                break;
+            case LeaveScopeInstruction:
+                state.LeaveScope();
+                break;
+            case TypePatternInstruction pattern:
+                state.Push(new IntegerValue(MatchesType(Pop(state), pattern.Kind) ? 1 : 0));
+                break;
+            case TagPatternInstruction pattern:
+                if (string.IsNullOrEmpty(pattern.Tag) || pattern.ArgumentCount < 0)
+                {
+                    throw new LanguageRuntimeException("PATT requires a non-empty tag and a non-negative argument count");
+                }
+
+                bool matches = Pop(state) is SExpressionValue expression
+                    && string.Equals(expression.Tag, pattern.Tag, StringComparison.Ordinal)
+                    && expression.GetLength() == pattern.ArgumentCount;
+                state.Push(new IntegerValue(matches ? 1 : 0));
+                break;
+            case MatchFailureInstruction:
+                throw CreateMatchFailure(Pop(state));
+            default:
+                throw new LanguageRuntimeException($"Unsupported instruction type {instruction.GetType().Name}");
+        }
+    }
+
+    private static bool MatchesType(RuntimeValue value, PatternValueKind kind)
+    {
+        return kind switch
+        {
+            PatternValueKind.Number => value is IntegerValue,
+            PatternValueKind.Text => value is StringValue,
+            PatternValueKind.Array => value is ArrayValue,
+            PatternValueKind.SExpression => value is SExpressionValue,
+            _ => throw new LanguageRuntimeException($"Unsupported pattern type {kind}"),
+        };
+    }
+
+    private static LanguageRuntimeException CreateMatchFailure(RuntimeValue value)
+    {
+        try
+        {
+            return new LanguageRuntimeException($"match failure on {RuntimeValueFormatter.Format(value)}");
+        }
+        catch (LanguageRuntimeException exception)
+        {
+            return new LanguageRuntimeException($"match failure: {exception.Message}", exception);
+        }
     }
 
     private static void ExecuteConditionalJump(string target, bool jumpWhenZero, MachineState state, LabelTable labels)

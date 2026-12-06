@@ -39,7 +39,7 @@ class IntegrationTests(unittest.TestCase):
         if fails:
             self.assertTrue(result.stderr.strip())
 
-    def check_program(self, source, input_text="", expected="", fails=False, ast_json=None):
+    def check_program(self, source, input_text="", expected="", fails=False, ast_json=None, error_text=None):
         with tempfile.TemporaryDirectory(prefix="interpreter-program-") as temporary:
             directory = Path(temporary)
             source_path = directory / "program.src"
@@ -58,6 +58,9 @@ class IntegrationTests(unittest.TestCase):
             self.assert_execution(machine, expected, fails)
             self.assert_execution(built_in, expected, fails)
             self.assertEqual(machine.stdout, built_in.stdout)
+            if error_text is not None:
+                self.assertIn(error_text, machine.stderr)
+                self.assertIn(error_text, built_in.stderr)
 
             if ast_json is not None:
                 ast_path = directory / "ast.json"
@@ -83,6 +86,34 @@ class IntegrationTests(unittest.TestCase):
         self.check_program((ROOT / "Compiler/examples/composite.txt").read_text(encoding="utf-8"),
                            (ROOT / "Compiler/examples/composite.input").read_text(encoding="utf-8"),
                            '[], "Zbc", [1, [7, 3], "Zbc"], Cons (1, Nil), {1, 2}, 2, -2147483648\n')
+
+    def test_compiler_switch_example(self):
+        source = (ROOT / "Compiler/examples/switch.txt").read_text(encoding="utf-8")
+        self.check_program(source, expected="3\n")
+
+    def test_switch_in_a_loop_discards_failed_bindings_and_updates_aliases(self):
+        source = """
+        {
+            x = 100;
+            total = 0;
+            a = [1];
+            for (i = 0; i < 3; i += 1) {
+                switch (Pair(i, a)) {
+                    case Pair(x, [99]) -> write(900);
+                    | case Pair(x, b @ #array) ->
+                        switch (b) {
+                            case [y] -> b[0] = y + 1; total += x;
+                        }
+                }
+            }
+            write(x); write(total); write(a);
+        }
+        """
+        self.check_program(source, expected="100, 3, [4]\n")
+
+    def test_switch_match_failure_discards_output(self):
+        self.check_program("{ write(9); switch (2) { case 1 -> write(1); } }",
+                           fails=True, error_text="match failure on 2")
 
     def test_nested_loops(self):
         self.check_program("{ s = 0; for (i = 0; i < 2; i += 1) "
