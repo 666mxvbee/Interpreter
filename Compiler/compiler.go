@@ -126,6 +126,9 @@ func (c *Compiler) stmt(s Stmt, next string) bool {
 			c.expr(node.Value)
 			c.emit("SET", nil)
 		case Skip:
+		case Switch:
+			c.compileSwitch(node, next)
+			return true
 		case Seq:
 			mid := c.newLabel("seq")
 			if c.stmt(node.First, mid) {
@@ -228,10 +231,13 @@ func validateArity(count int) error {
 
 func validateInstruction(in Instr) error {
 	switch in.Op {
-	case "READ", "WRITE", "LENGTH", "ELEM", "SET":
+	case "READ", "WRITE", "LENGTH", "ELEM", "SET", "DUP", "DROP", "SCOPE", "ENTER", "LEAVE", "MF":
 		if in.Arg != nil {
 			return fmt.Errorf("%s takes no argument", in.Op)
 		}
+	case "PATT":
+		_, err := parsePatternCheck(in.Arg)
+		return err
 	case "CONST":
 		number, ok := in.Arg.(int)
 		if !ok {

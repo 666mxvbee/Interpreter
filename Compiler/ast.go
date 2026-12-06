@@ -71,3 +71,39 @@ func (While) isStmt()   {}
 func (DoWhile) isStmt() {}
 func (If) isStmt()      {}
 func (Skip) isStmt()    {}
+
+type Switch struct {
+	Scrutinee Expr
+	Branches  []SwitchBranch
+}
+
+func (Switch) isStmt() {}
+
+type SwitchBranch struct {
+	Pattern Pattern
+	Body    Stmt
+}
+
+type Pattern interface{ isPattern() }
+
+type WildcardPattern struct{}
+type BindPattern struct {
+	Name  string
+	Inner Pattern
+}
+type IntegerPattern struct{ Value int }
+type StringPattern struct{ Value string }
+type TypePattern struct{ Name string }
+type ArrayPattern struct{ Elements []Pattern }
+type SExpressionPattern struct {
+	Name      string
+	Arguments []Pattern
+}
+
+func (WildcardPattern) isPattern()    {}
+func (BindPattern) isPattern()        {}
+func (IntegerPattern) isPattern()     {}
+func (StringPattern) isPattern()      {}
+func (TypePattern) isPattern()        {}
+func (ArrayPattern) isPattern()       {}
+func (SExpressionPattern) isPattern() {}

@@ -42,7 +42,7 @@ func RunValues(code []Instr, input []Value) (output []Value, err error) {
 			labels[name] = i
 		}
 	}
-	variables := map[string]Value{}
+	scope := newVariableScope(nil)
 	var stack []Value
 	pc := 0
 	defer func() {
@@ -92,6 +92,47 @@ func RunValues(code []Instr, input []Value) (output []Value, err error) {
 			return nil, err
 		}
 		switch instruction.Op {
+		case "DUP":
+			if len(stack) == 0 {
+				return nil, fmt.Errorf("DUP: stack is empty")
+			}
+			stack = append(stack, stack[len(stack)-1])
+		case "DROP":
+			if _, err := pop(); err != nil {
+				return nil, err
+			}
+		case "SCOPE":
+			scope = newVariableScope(scope)
+		case "ENTER":
+			if !scope.initializing {
+				return nil, fmt.Errorf("ENTER requires a scope being initialized")
+			}
+			scope.initializing = false
+		case "LEAVE":
+			if scope.parent == nil {
+				return nil, fmt.Errorf("LEAVE requires a local scope")
+			}
+			scope = scope.parent
+		case "PATT":
+			value, err := pop()
+			if err != nil {
+				return nil, err
+			}
+			check, err := parsePatternCheck(instruction.Arg)
+			if err != nil {
+				return nil, err
+			}
+			stack = append(stack, IntegerValue(boolToInt(check.matches(value))))
+		case "MF":
+			value, err := pop()
+			if err != nil {
+				return nil, err
+			}
+			text, err := formatValue(value)
+			if err != nil {
+				return nil, fmt.Errorf("match failure: %w", err)
+			}
+			return nil, fmt.Errorf("match failure on %s", text)
 		case "READ":
 			if len(input) == 0 {
 				return output, fmt.Errorf("READ: not enough input values")
@@ -112,7 +153,7 @@ func RunValues(code []Instr, input []Value) (output []Value, err error) {
 			if !ok {
 				return output, fmt.Errorf("LD requires a variable name")
 			}
-			value, ok := variables[name]
+			value, ok := scope.bindingScope(name).variables[name]
 			if !ok {
 				return output, fmt.Errorf("LD: variable %s is not defined", name)
 			}
@@ -126,7 +167,7 @@ func RunValues(code []Instr, input []Value) (output []Value, err error) {
 			if err != nil {
 				return output, err
 			}
-			variables[name] = value
+			scope.store(name, value)
 		case "CONST":
 			number, ok := instruction.Arg.(int)
 			if !ok {
