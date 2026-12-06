@@ -92,9 +92,34 @@ public sealed class MachineEngineTests
     [InlineData("[{\"CONST\":2147483648}]")]
     [InlineData("[{\"LD\":\"x\",\"ST\":\"y\"}]")]
     [InlineData("[\"UNKNOWN\"]")]
+    [InlineData("""[{"DUP":0}]""")]
+    [InlineData("""[{"PATT":"#int"}]""")]
+    [InlineData("""[{"PATT":{"tag":{"name":"","length":0}}}]""")]
+    [InlineData("""[{"PATT":{"tag":{"name":"Pair","length":-1}}}]""")]
+    [InlineData("""[{"PATT":{"tag":{"name":"Pair","length":2,"extra":0}}}]""")]
+    [InlineData("""[{"PATT":{"tag":{"name":"Pair","name":"Other"}}}]""")]
     public void InvalidInstructionShapesAreRejected(string json)
     {
         Assert.Throws<MachineProgramJsonException>(() => MachineProgramJsonParser.Parse(json));
+    }
+
+    [Theory]
+    [InlineData("""["ENTER"]""", "ENTER requires")]
+    [InlineData("""["LEAVE"]""", "LEAVE requires")]
+    [InlineData("""["DUP"]""", "Exhausted stack")]
+    [InlineData("""["DROP"]""", "Exhausted stack")]
+    [InlineData("""[{"PATT":"int"}]""", "Exhausted stack")]
+    [InlineData("""["MF"]""", "Exhausted stack")]
+    public void InvalidPatternMachineStatesReportTheInstruction(string json, string message)
+    {
+        IReadOnlyList<Instruction> program = MachineProgramJsonParser.Parse(json);
+        var engine = new StackMachineEngine();
+
+        MachineExecutionException error = Assert.Throws<MachineExecutionException>(() =>
+            engine.Execute(program, Array.Empty<RuntimeValue>()));
+
+        Assert.Contains(message, error.Message, StringComparison.Ordinal);
+        Assert.Contains("instruction 0", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

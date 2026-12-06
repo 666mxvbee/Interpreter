@@ -51,6 +51,12 @@ public static class MachineProgramJsonParser
                 "LENGTH" => new LengthInstruction(),
                 "ELEM" => new ElementInstruction(),
                 "SET" => new SetElementInstruction(),
+                "DUP" => new DuplicateInstruction(),
+                "DROP" => new DropInstruction(),
+                "SCOPE" => new ScopeInstruction(),
+                "ENTER" => new EnterScopeInstruction(),
+                "LEAVE" => new LeaveScopeInstruction(),
+                "MF" => new MatchFailureInstruction(),
 
                 _ => throw new MachineProgramJsonException(
                     $"{path}: unknown instruction: \"{instructionName}\""),
@@ -84,6 +90,8 @@ public static class MachineProgramJsonParser
                 ParseCount(property.Value, propertyPath)),
 
             "SEXP" => ParseSExpression(property.Value, propertyPath),
+
+            "PATT" => ParsePattern(property.Value, propertyPath),
 
             "BINOP" => new BinaryOperationInstruction(
                 ParseBinaryOperator(property.Value, propertyPath)),
@@ -147,6 +155,47 @@ public static class MachineProgramJsonParser
         }
 
         return new SExpressionInstruction(tag, ParseCount(element[1], $"{path}[1]"));
+    }
+
+    private static Instruction ParsePattern(JsonElement element, string path)
+    {
+        if (element.ValueKind == JsonValueKind.String)
+        {
+            PatternValueKind kind = element.GetString() switch
+            {
+                "int" => PatternValueKind.Number,
+                "string" => PatternValueKind.Text,
+                "array" => PatternValueKind.Array,
+                "sexp" => PatternValueKind.SExpression,
+                string name => throw new MachineProgramJsonException($"{path}: unknown pattern type \"{name}\""),
+                _ => throw new MachineProgramJsonException($"{path}: expected a pattern type"),
+            };
+
+            return new TypePatternInstruction(kind);
+        }
+
+        JsonProperty descriptor = GetOnlyProperty(element, path);
+        if (descriptor.Name != "tag")
+        {
+            throw new MachineProgramJsonException($"{path}: expected a tag descriptor");
+        }
+
+        string tagPath = $"{path}.tag";
+        JsonElement tag = descriptor.Value;
+        EnsureObjectPropertyCount(tag, tagPath, 2);
+        if (!tag.TryGetProperty("name", out JsonElement nameElement)
+            || !tag.TryGetProperty("length", out JsonElement lengthElement))
+        {
+            throw new MachineProgramJsonException($"{tagPath}: expected name and length properties");
+        }
+
+        string tagName = ParseStringArgument(nameElement, $"{tagPath}.name");
+        if (tagName.Length == 0)
+        {
+            throw new MachineProgramJsonException($"{tagPath}.name: expected a non-empty tag");
+        }
+
+        return new TagPatternInstruction(tagName, ParseCount(lengthElement, $"{tagPath}.length"));
     }
 
     private static BinaryOperator ParseBinaryOperator(

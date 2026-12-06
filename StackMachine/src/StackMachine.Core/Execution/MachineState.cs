@@ -7,9 +7,9 @@ namespace StackMachine.Core.Execution;
 internal sealed class MachineState
 {
     private readonly Stack<RuntimeValue> _stack = new();
-    private readonly Dictionary<string, RuntimeValue> _memory = new(StringComparer.Ordinal);
     private readonly Queue<RuntimeValue> _input;
     private readonly List<(RuntimeValue Value, int Instruction)> _output = new();
+    private VariableScope _scope = new(null);
 
     public MachineState(IEnumerable<RuntimeValue> input)
     {
@@ -38,12 +38,33 @@ internal sealed class MachineState
 
     public bool TryLoad(string variableName, out RuntimeValue? value)
     {
-        return _memory.TryGetValue(variableName, out value);
+        return FindBindingScope(variableName).Bindings.TryGetValue(variableName, out value);
     }
 
     public void Store(string variableName, RuntimeValue value)
     {
-        _memory[variableName] = value;
+        VariableScope scope = _scope.Initializing ? _scope : FindBindingScope(variableName);
+        scope.Bindings[variableName] = value;
+    }
+
+    public void BeginScope()
+    {
+        _scope = new VariableScope(_scope);
+    }
+
+    public void EnterScope()
+    {
+        if (!_scope.Initializing)
+        {
+            throw new LanguageRuntimeException("ENTER requires a scope being initialized");
+        }
+
+        _scope.Initializing = false;
+    }
+
+    public void LeaveScope()
+    {
+        _scope = _scope.Parent ?? throw new LanguageRuntimeException("LEAVE requires a local scope");
     }
 
     public void Write(RuntimeValue value)
@@ -77,5 +98,26 @@ internal sealed class MachineState
         }
 
         return _output.Select(item => item.Value).ToArray();
+    }
+
+    private VariableScope FindBindingScope(string name)
+    {
+        VariableScope scope = _scope;
+
+        while (scope.Parent is { } parent && !scope.Bindings.ContainsKey(name))
+        {
+            scope = parent;
+        }
+
+        return scope;
+    }
+
+    private sealed class VariableScope(VariableScope? parent)
+    {
+        public VariableScope? Parent { get; } = parent;
+
+        public Dictionary<string, RuntimeValue> Bindings { get; } = new(StringComparer.Ordinal);
+
+        public bool Initializing { get; set; } = parent is not null;
     }
 }
