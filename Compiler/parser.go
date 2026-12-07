@@ -91,15 +91,26 @@ func (p *Parser) expect(kind Kind, text string) Token {
 }
 
 func (p *Parser) parseProgram() Stmt {
-	prog := p.parseBlock()
+	prog := p.parseBlock(true)
 	p.expect(TokEOF, "")
 	return prog
 }
 
-func (p *Parser) parseBlock() Stmt {
+func (p *Parser) parseBlock(allowDeclarations bool) Stmt {
 	p.expect(TokLBrace, "")
-	stmts := []Stmt{p.parseStmt()}
-	for !p.is(TokRBrace, "") {
+	var stmts []Stmt
+	for allowDeclarations && p.is(TokIdent, "var") && p.toks[p.pos+1].Kind == TokIdent {
+		p.next()
+		for {
+			name := p.expect(TokIdent, "").Text
+			stmts = append(stmts, Assign{Name: name, Expr: Const{Value: 0}})
+			if !p.accept(TokComma, "") {
+				break
+			}
+		}
+		p.accept(TokSemi, "")
+	}
+	for len(stmts) == 0 || !p.is(TokRBrace, "") {
 		stmts = append(stmts, p.parseStmt())
 	}
 	p.expect(TokRBrace, "")
@@ -184,7 +195,7 @@ func (p *Parser) parseBlockOrAssignment() Stmt {
 	if assignment != nil {
 		return assignment
 	}
-	return p.parseBlock()
+	return p.parseBlock(false)
 }
 
 func (p *Parser) parseAssign() Stmt {

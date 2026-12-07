@@ -1,31 +1,6 @@
 package main
 
-import (
-	"fmt"
-	"io"
-	"os"
-	"strings"
-)
-
-func readInputValues(path string, positional []string, stdin io.Reader) ([]Value, error) {
-	if path == "" {
-		return ParseInput(strings.Join(positional, ", "))
-	}
-	if len(positional) != 0 {
-		return nil, fmt.Errorf("use either --input or positional input values")
-	}
-	var data []byte
-	var err error
-	if path == "-" {
-		data, err = io.ReadAll(stdin)
-	} else {
-		data, err = os.ReadFile(path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return ParseInput(string(data))
-}
+import "fmt"
 
 func ParseInput(text string) (values []Value, err error) {
 	tokens, err := lex(text, true)

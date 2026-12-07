@@ -1,5 +1,3 @@
-//go:build !smruntime
-
 package main
 
 import (
@@ -81,7 +79,7 @@ func parseArguments(arguments []string) (CLIOptions, error) {
 		return options, fmt.Errorf("use either --input or positional input values")
 	}
 	if options.Assembly && (options.InputPath != "" || len(options.InputValues) != 0) {
-		return options, fmt.Errorf("with --asm, pass input to the linked executable")
+		return options, fmt.Errorf("--asm only compiles and does not accept input values")
 	}
 	if options.OutputPath == "" {
 		base := strings.TrimSuffix(filepath.Base(options.SourcePath), filepath.Ext(options.SourcePath))
@@ -146,7 +144,21 @@ func writeProgram(code []Instr, options CLIOptions) error {
 }
 
 func readInput(options CLIOptions, stdin io.Reader) ([]Value, error) {
-	return readInputValues(options.InputPath, options.InputValues, stdin)
+	text := strings.Join(options.InputValues, ", ")
+	if options.InputPath != "" {
+		var data []byte
+		var err error
+		if options.InputPath == "-" {
+			data, err = io.ReadAll(stdin)
+		} else {
+			data, err = os.ReadFile(options.InputPath)
+		}
+		if err != nil {
+			return nil, err
+		}
+		text = string(data)
+	}
+	return ParseInput(text)
 }
 
 func executeProgram(code []Instr, options CLIOptions, stdin io.Reader) (string, error) {
