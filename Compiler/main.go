@@ -14,6 +14,7 @@ type CLIOptions struct {
 	OutputPath  string
 	InputValues []string
 	CompileOnly bool
+	Assembly    bool
 	Help        bool
 }
 
@@ -36,6 +37,9 @@ func parseArguments(arguments []string) (CLIOptions, error) {
 				return options, nil
 			case "--compile-only":
 				options.CompileOnly = true
+				continue
+			case "--asm":
+				options.Assembly = true
 				continue
 			case "--input", "--output":
 				if i+1 >= len(arguments) || arguments[i+1] == "" || strings.HasPrefix(arguments[i+1], "--") {
@@ -74,9 +78,16 @@ func parseArguments(arguments []string) (CLIOptions, error) {
 	if options.InputPath != "" && len(options.InputValues) != 0 {
 		return options, fmt.Errorf("use either --input or positional input values")
 	}
+	if options.Assembly && (options.InputPath != "" || len(options.InputValues) != 0) {
+		return options, fmt.Errorf("--asm only compiles and does not accept input values")
+	}
 	if options.OutputPath == "" {
 		base := strings.TrimSuffix(filepath.Base(options.SourcePath), filepath.Ext(options.SourcePath))
-		options.OutputPath = filepath.Join("output", base+".json")
+		extension := ".json"
+		if options.Assembly {
+			extension = ".s"
+		}
+		options.OutputPath = filepath.Join("output", base+extension)
 	}
 	if sameFile(options.SourcePath, options.OutputPath) {
 		return options, fmt.Errorf("output path must differ from the source file")
@@ -114,11 +125,18 @@ func compileSource(path string) ([]Instr, error) {
 	return code, nil
 }
 
-func writeProgram(code []Instr, path string) error {
-	text, err := EncodeProgram(code)
+func writeProgram(code []Instr, options CLIOptions) error {
+	var text string
+	var err error
+	if options.Assembly {
+		text, err = EncodeDarwinARM64Assembly(code)
+	} else {
+		text, err = EncodeProgram(code)
+	}
 	if err != nil {
 		return err
 	}
+	path := options.OutputPath
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -171,12 +189,12 @@ func runCLI(arguments []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	if err := writeProgram(code, options.OutputPath); err != nil {
+	if err := writeProgram(code, options); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	fmt.Fprintln(stderr, "compiled to", options.OutputPath)
-	if options.CompileOnly {
+	if options.CompileOnly || options.Assembly {
 		return 0
 	}
 	result, err := executeProgram(code, options, stdin)
@@ -195,4 +213,5 @@ func runCLI(arguments []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 func usage(writer io.Writer) {
 	fmt.Fprintln(writer, "usage: smcompiler [--compile-only] [--input file|-] [--output program.json] <source-file> [input values...]")
+	fmt.Fprintln(writer, "       smcompiler --asm [--output program.s] <source-file>  (macOS ARM64)")
 }
