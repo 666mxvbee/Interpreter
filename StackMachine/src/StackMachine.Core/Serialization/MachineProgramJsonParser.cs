@@ -54,6 +54,9 @@ public static class MachineProgramJsonParser
                 "DUP" => new DuplicateInstruction(),
                 "DROP" => new DropInstruction(),
                 "SCOPE" => new ScopeInstruction(),
+                "BLOCK" => new BlockInstruction(),
+                "RESULT" => new ResultInstruction(),
+                "RET" => new ReturnInstruction(),
                 "ENTER" => new EnterScopeInstruction(),
                 "LEAVE" => new LeaveScopeInstruction(),
                 "MF" => new MatchFailureInstruction(),
@@ -91,6 +94,10 @@ public static class MachineProgramJsonParser
 
             "SEXP" => ParseSExpression(property.Value, propertyPath),
 
+            "FUN" => ParseFunction(property.Value, propertyPath),
+
+            "CALL" => new CallInstruction(ParseCount(property.Value, propertyPath)),
+
             "PATT" => ParsePattern(property.Value, propertyPath),
 
             "BINOP" => new BinaryOperationInstruction(
@@ -111,6 +118,28 @@ public static class MachineProgramJsonParser
             _ => throw new MachineProgramJsonException(
                 $"{path}: unknown instruction \"{property.Name}\""),
         };
+    }
+
+    private static FunctionInstruction ParseFunction(JsonElement element, string path)
+    {
+        EnsureObjectPropertyCount(element, path, 2);
+        if (!element.TryGetProperty("label", out JsonElement label)
+            || !element.TryGetProperty("parameters", out JsonElement parameters)
+            || parameters.ValueKind != JsonValueKind.Array)
+        {
+            throw new MachineProgramJsonException($"{path}: expected a label and parameter array");
+        }
+
+        string target = ParseStringArgument(label, $"{path}.label");
+        string[] names = parameters.EnumerateArray()
+            .Select((item, index) => ParseStringArgument(item, $"{path}.parameters[{index}]"))
+            .ToArray();
+        if (target.Length == 0 || names.Any(name => name.Length == 0))
+        {
+            throw new MachineProgramJsonException($"{path}: empty label or parameter name");
+        }
+
+        return new FunctionInstruction(target, names);
     }
 
     private static int ParseConstant(
