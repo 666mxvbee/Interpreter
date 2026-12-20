@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 type Kind int
@@ -79,6 +80,7 @@ func Lex(src string) ([]Token, error) {
 }
 
 func lex(src string, jsonStrings bool) ([]Token, error) {
+	src = strings.TrimPrefix(src, "\uFEFF")
 	lx := &Lexer{src: []rune(src), line: 1, col: 1, jsonStrings: jsonStrings}
 	var toks []Token
 	for {
