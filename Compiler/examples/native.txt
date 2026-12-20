@@ -1,0 +1,8 @@
+{
+    var x, y, s
+    read(x)
+    read(y)
+    s = "Я!"
+    write((x + y) * 6)
+    write(s.length)
+}
