@@ -37,29 +37,66 @@ The Go compiler is built separately.
 
 ## Execution pipeline
 
-```text
-Source text -> Go lexer/parser -> AST -> Go compiler -> JSON instructions
-                                                        |-> Go VM
-                                                        |-> C# StackMachine
+The [C# Interpreter](./Interpreter) executes an abstract syntax tree (AST)
+provided as JSON. The [Go compiler](./Compiler) parses source text into an
+AST and translates it into stack-machine instructions.
 
-JSON AST from the reference frontend -> C# Interpreter
+```mermaid
+flowchart TD
+    ast[JSON AST] --> interpreter["C# Interpreter"]
+    source[Source text] --> parser[Go lexer and parser]
+    parser --> tree[Go AST] --> compiler[Go compiler]
+    compiler --> code[Stack-machine instructions]
+    code -->|In memory| vm[Go VM]
+    code -->|Export| json[JSON instructions] --> machine["C# StackMachine"]
+    code -->|"--asm"| asm["ARM64 assembly (.s)"]
+    asm --> clang[Clang and linker]
+    runtime["C runtime (runtime.c)"] --> clang
+    clang --> native[macOS ARM64 executable]
 ```
 
-The AST interpreter consumes JSON AST nodes; the stack machine consumes JSON
-instructions. Their input formats are distinct.
+### Run the same program on both virtual machines
 
-From the repository root, compile without running the built-in VM, then
-execute the generated program:
+By default, the compiler writes JSON instructions and runs the in-memory
+instructions on the Go VM. The [C# StackMachine](./StackMachine) reads the
+generated JSON file. Use `--compile-only` to skip the Go VM.
+
+Run these commands from the repository root after building. Both machines
+print `42, 3` for [native.txt](./Compiler/examples/native.txt) with input
+`3, 4`. The program computes `(3 + 4) * 6` and counts the UTF-8 bytes in `"Я!"`.
 
 ```sh
-artifacts/smcompiler --compile-only --output artifacts/composite.json Compiler/examples/composite.txt
-dotnet run --project StackMachine/src/StackMachine.Cli -- artifacts/composite.json Compiler/examples/composite.input
+artifacts/smcompiler --output artifacts/native.json --input Compiler/examples/native.input Compiler/examples/native.txt
+dotnet run --project StackMachine/src/StackMachine.Cli -- artifacts/native.json Compiler/examples/native.input
 ```
+
+Both VMs support local scopes and recursive functions. The
+[functions example](./Compiler/examples/functions.txt) demonstrates both.
 
 Both C# CLIs accept `<program.json> [input.txt]`. If the input file is omitted,
 they read stdin until EOF. Input values use commas and JSON string escapes.
-Output values use `, ` and a final newline; a program without writes produces
+Output values use `, ` and a final newline. A program without writes produces
 empty stdout. Runtime or formatting errors discard pending output.
+
+### Build a native executable for macOS ARM64
+
+`--asm` translates the same instructions directly into assembly without
+running either VM. The [C runtime](./Compiler/runtime/runtime.c) handles
+integer I/O, string allocation and byte length.
+
+Generate the assembly on any supported host. Run the last two commands on
+an Apple Silicon Mac with Clang installed. The executable prints `42, 3`.
+
+```sh
+artifacts/smcompiler --asm --output artifacts/native.s Compiler/examples/native.txt
+clang -arch arm64 -std=c11 artifacts/native.s Compiler/runtime/runtime.c -o artifacts/native
+./artifacts/native < Compiler/examples/native.input
+```
+
+The [native backend](./Compiler/README.md#macos-arm64-and-the-c-runtime)
+supports straight-line programs with local variables, integer `+`, `-` and `*`,
+integer I/O, string literals and string length. Use a VM for branches, loops,
+arrays and user-defined functions.
 
 ## Verification
 
@@ -87,7 +124,7 @@ controlled nesting limits; cycles and excessive depth produce diagnostics.
 ## Continuous integration
 
 [GitHub Actions](./.github/workflows/ci.yml) runs on pull requests, pushes to
-`main` and `hw`, and manual dispatches:
+`main` and manual dispatches:
 
 - C# builds, unit tests, and CLI regressions on Linux and Windows.
 - C# formatting verification on Linux.
