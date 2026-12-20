@@ -6,6 +6,18 @@ public static class RuntimeValueComparer
 {
     public static int Compare(RuntimeValue left, RuntimeValue right)
     {
+        return CompareCore(left, right, includeSExpressions: false)
+            ?? throw new LanguageRuntimeException(
+                "Comparison requires two integers, two strings, or two arrays with comparable elements");
+    }
+
+    internal static int? CompareStructural(RuntimeValue left, RuntimeValue right)
+    {
+        return CompareCore(left, right, includeSExpressions: true);
+    }
+
+    private static int? CompareCore(RuntimeValue left, RuntimeValue right, bool includeSExpressions)
+    {
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
         var pending = new Stack<Comparison>();
@@ -25,47 +37,62 @@ public static class RuntimeValueComparer
                 throw new LanguageRuntimeException("Comparison nesting depth limit exceeded");
             }
 
-            int comparison;
-
             switch (item.Left, item.Right)
             {
                 case (IntegerValue first, IntegerValue second):
-                    comparison = first.Value.CompareTo(second.Value);
-                    break;
+                    int numberOrder = first.Value.CompareTo(second.Value);
+                    if (numberOrder != 0)
+                    {
+                        return numberOrder;
+                    }
+
+                    continue;
 
                 case (StringValue first, StringValue second):
-                    comparison = first.CompareBytes(second);
-                    break;
-
-                case (ArrayValue first, ArrayValue second):
-                    comparison = first.GetLength().CompareTo(second.GetLength());
-
-                    if (comparison == 0)
+                    int byteOrder = first.CompareBytes(second);
+                    if (byteOrder != 0)
                     {
-                        if (!active.Add((first, second)))
-                        {
-                            throw new LanguageRuntimeException("Cannot compare cyclic arrays");
-                        }
+                        return byteOrder;
+                    }
 
-                        pending.Push(item with { Exit = true });
+                    continue;
 
-                        for (int index = first.GetLength() - 1; index >= 0; index--)
-                        {
-                            pending.Push(new Comparison(
-                                first.GetElement(index), second.GetElement(index), item.Depth + 1, false));
-                        }
+                case (SExpressionValue first, SExpressionValue second) when includeSExpressions:
+                    int tagOrder = string.CompareOrdinal(first.Tag, second.Tag);
+                    if (tagOrder != 0)
+                    {
+                        return tagOrder;
                     }
 
                     break;
 
+                case (ArrayValue, ArrayValue):
+                    break;
+
                 default:
-                    throw new LanguageRuntimeException(
-                        "Comparison requires two integers, two strings, or two arrays with comparable elements");
+                    return null;
             }
 
-            if (comparison != 0)
+            int length = item.Left.GetLength();
+            int lengthOrder = length.CompareTo(item.Right.GetLength());
+            if (lengthOrder != 0)
             {
-                return comparison;
+                return lengthOrder;
+            }
+
+            if (!active.Add((item.Left, item.Right)))
+            {
+                throw new LanguageRuntimeException(item.Left is ArrayValue
+                    ? "Cannot compare cyclic arrays"
+                    : "Cannot compare cyclic S-expressions");
+            }
+
+            pending.Push(item with { Exit = true });
+
+            for (int index = length - 1; index >= 0; index--)
+            {
+                pending.Push(new Comparison(
+                    item.Left.GetElement(index), item.Right.GetElement(index), item.Depth + 1, false));
             }
         }
 

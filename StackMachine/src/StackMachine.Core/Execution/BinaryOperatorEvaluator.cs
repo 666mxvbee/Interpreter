@@ -27,6 +27,6 @@ internal static class BinaryOperatorEvaluator
             _ => throw new MachineExecutionException($"Unsupported binary operator {operation}"),
         };
 
-        return BinaryOperations.Evaluate(symbol, left, right);
+        return BinaryOperations.Evaluate(symbol, left, right, extendedOperators: true);
     }
 }
