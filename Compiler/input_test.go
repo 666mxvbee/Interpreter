@@ -2,6 +2,21 @@ package main
 
 import "testing"
 
+func TestLeadingUTF8BOM(t *testing.T) {
+	const bom = "\uFEFF"
+	check(t, "source", compileAndRun(t, bom+"{ write(42); }"), []int{42})
+	values, err := ParseInput(bom + "3, 4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(values) != 2 || values[0] != IntegerValue(3) || values[1] != IntegerValue(4) {
+		t.Fatalf("unexpected input values: %v", values)
+	}
+	if _, err := Lex("{" + bom + "skip}"); err == nil {
+		t.Fatal("accepted a BOM inside the program")
+	}
+}
+
 func TestInputJSONStrings(t *testing.T) {
 	cases := []struct{ text, want string }{
 		{`"a\nb"`, "\"a\nb\"\n"},
