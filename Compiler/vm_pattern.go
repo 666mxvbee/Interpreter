@@ -6,10 +6,16 @@ type variableScope struct {
 	parent       *variableScope
 	variables    map[string]Value
 	initializing bool
+	strict       bool
 }
 
 func newVariableScope(parent *variableScope) *variableScope {
-	return &variableScope{parent: parent, variables: make(map[string]Value), initializing: parent != nil}
+	return &variableScope{
+		parent:       parent,
+		variables:    make(map[string]Value),
+		initializing: parent != nil,
+		strict:       parent != nil && parent.strict,
+	}
 }
 
 func (scope *variableScope) bindingScope(name string) *variableScope {
@@ -22,11 +28,19 @@ func (scope *variableScope) bindingScope(name string) *variableScope {
 	return scope
 }
 
-func (scope *variableScope) store(name string, value Value) {
+func (scope *variableScope) store(name string, value Value) error {
 	if !scope.initializing {
+		strict := scope.strict
 		scope = scope.bindingScope(name)
+		if _, ok := scope.variables[name]; !ok && strict {
+			return fmt.Errorf("variable %s is not defined", name)
+		}
+		if _, ok := scope.variables[name].(*FunctionSpec); ok {
+			return fmt.Errorf("cannot assign to function %s", name)
+		}
 	}
 	scope.variables[name] = value
+	return nil
 }
 
 type patternCheck struct {

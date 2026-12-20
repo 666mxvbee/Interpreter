@@ -19,12 +19,17 @@ type SExpressionValue struct {
 }
 
 func (IntegerValue) isValue()      {}
+func (*FunctionSpec) isValue()     {}
 func (*StringValue) isValue()      {}
 func (*ArrayValue) isValue()       {}
 func (*SExpressionValue) isValue() {}
 
 func validateValue(value Value) error {
 	switch value := value.(type) {
+	case *FunctionSpec:
+		if value != nil {
+			return nil
+		}
 	case IntegerValue:
 		return nil
 	case *StringValue:
@@ -142,6 +147,11 @@ func compareValues(left, right Value, active map[[2]Value]bool) (int, error) {
 	}
 	var first, second []Value
 	switch left := left.(type) {
+	case *FunctionSpec:
+		if _, ok := right.(*FunctionSpec); ok {
+			return 0, fmt.Errorf("cannot compare functions")
+		}
+		return 0, errComparisonType
 	case IntegerValue:
 		right, ok := right.(IntegerValue)
 		if !ok {
@@ -274,6 +284,8 @@ func formatActiveValue(value Value, active map[Value]bool, depth int) (string, e
 		return "", fmt.Errorf("output nesting exceeds the limit of %d", maxNestingDepth)
 	}
 	switch scalar := value.(type) {
+	case *FunctionSpec:
+		return "fun (" + strings.Join(scalar.Parameters, ", ") + ")", nil
 	case IntegerValue:
 		return strconv.FormatInt(int64(scalar), 10), nil
 	case *StringValue:

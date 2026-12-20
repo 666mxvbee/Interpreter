@@ -12,9 +12,10 @@ type Instr struct {
 }
 
 type Compiler struct {
-	code   []Instr
-	labels int
-	depth  int
+	code          []Instr
+	labels        int
+	depth         int
+	functionDepth int
 }
 
 func Compile(prog Stmt) []Instr {
@@ -74,6 +75,8 @@ func (c *Compiler) expr(e Expr) {
 	c.enter()
 	defer c.leave()
 	switch e := e.(type) {
+	case Call:
+		c.call(e)
 	case Var:
 		c.emit("LD", e.Name)
 	case Const:
@@ -111,6 +114,19 @@ func (c *Compiler) stmt(s Stmt, next string) bool {
 	defer c.leave()
 	for {
 		switch node := s.(type) {
+		case Block:
+			c.block(node)
+		case Call:
+			c.call(node)
+			c.emit("DROP", nil)
+		case Return:
+			if node.Value != nil {
+				if c.functionDepth == 0 {
+					panic(compileError{fmt.Errorf("return requires an active function")})
+				}
+				c.expr(node.Value)
+				c.emit("RESULT", nil)
+			}
 		case Read:
 			c.emit("READ", nil)
 			c.emit("ST", node.Name)
@@ -231,7 +247,7 @@ func validateArity(count int) error {
 
 func validateInstruction(in Instr) error {
 	switch in.Op {
-	case "READ", "WRITE", "LENGTH", "ELEM", "SET", "DUP", "DROP", "SCOPE", "ENTER", "LEAVE", "MF":
+	case "READ", "WRITE", "LENGTH", "ELEM", "SET", "DUP", "DROP", "SCOPE", "BLOCK", "ENTER", "LEAVE", "MF", "RESULT", "RET":
 		if in.Arg != nil {
 			return fmt.Errorf("%s takes no argument", in.Op)
 		}
@@ -258,10 +274,16 @@ func validateInstruction(in Instr) error {
 		default:
 			return fmt.Errorf("unknown operator %q", op)
 		}
-	case "ARRAY":
+	case "FUN":
+		spec, ok := in.Arg.(FunctionSpec)
+		if !ok {
+			return fmt.Errorf("FUN requires a function descriptor")
+		}
+		return spec.validate()
+	case "ARRAY", "CALL":
 		count, ok := in.Arg.(int)
 		if !ok {
-			return fmt.Errorf("ARRAY requires an integer arity")
+			return fmt.Errorf("%s requires an integer arity", in.Op)
 		}
 		return validateArity(count)
 	case "SEXP":

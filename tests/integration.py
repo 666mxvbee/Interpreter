@@ -191,6 +191,49 @@ class IntegrationTests(unittest.TestCase):
                 self.check_program(source, values, expected + "\n" if expected is not None else "",
                                    fails=expected is None, ast_json=json.dumps(ast))
 
+    def test_recursive_functions_and_shadowing(self):
+        self.check_program((ROOT / "Compiler/examples/functions.txt").read_text(encoding="utf-8"),
+                           expected="123, 100\n")
+        self.check_program("""
+            { fun fact(n) {
+                  if (n <= 1) { return 1; } else { return n * fact(n - 1); }
+              }
+              write(fact(5));
+            }
+        """, expected="120\n", ast_json=(
+            ROOT / "Interpreter/examples/input/functions/program.json").read_text(encoding="utf-8-sig"))
+
+    def test_call_frames_and_block_lifetimes(self):
+        cases = [
+            ("var x = 1; { var x = 2; write(x); } write(x);", "2, 1"),
+            ("var i = 0; while (i < 2) { var x; x += 1; write(x); i += 1; }", "1, 1"),
+            ("var x = 1, y = x + 1; write(y);", "1"),
+            ("var a = b + 1; var b = 5; write(a);", "6"),
+            ("var x = 1; fun f() { return x; } { var x = 7; write(f()); } write(x);", "7, 1"),
+            ("fun id(n) { return n; } fun factory() { return id; } "
+             "var f = factory(); write(f(8));", "8"),
+            ("fun set(a) { a[0] = 9; } var a = [1]; set(a); write(a[0]);", "9"),
+            ("var x = 3; fun f() { x += 1; } f(); write(f()); write(x);", "0, 5"),
+            ("fun f(n) { return n; write(5); return 7; } write(f(2));", "5, 7"),
+            ("fun sub(a,b) { return a-b; } write(10 + sub(8, sub(4, 1)));", "15"),
+            ("fun f(n) { return n * 2; } fun apply(g,x) { return g(x); } write(apply(f,3));", "6"),
+            ("fun even(n) { if (n == 0) return 1; else return odd(n-1); } "
+             "fun odd(n) { if (n == 0) return 0; else return even(n-1); } write(even(10));", "1"),
+            ("fun f(x) { switch (x) { case A(n) -> return n; | case _ -> return 0; } } "
+             "write(f(A(7))); write(f(B));", "7, 0"),
+            ("fun outer(x) { fun inner(y) { return x + y; } return inner(3); } write(outer(4));", "7"),
+        ]
+        for body, expected in cases:
+            with self.subTest(body=body):
+                self.check_program("{ " + body + " }", expected=expected + "\n")
+
+    def test_invalid_calls_and_bindings(self):
+        for body in ("var x; y = 1;", "{ var x = 1; write(x); } write(x);",
+                     "fun f(x) { return x; } write(f());", "var x = 2; write(x());",
+                     "fun f() { return f(); } write(f());", "fun f() { return 1; } f = 2;"):
+            with self.subTest(body=body):
+                self.check_program("{ " + body + " }", fails=True)
+
     def test_invalid_input_discards_output(self):
         for input_text in ("2147483648", "-2147483649", "1,", "[1,]", '"bad\\q"'):
             with self.subTest(input=input_text):

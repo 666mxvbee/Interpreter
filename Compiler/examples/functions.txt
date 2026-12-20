@@ -1,0 +1,16 @@
+{
+    var x = 100;
+    fun fact(n) {
+        if (n <= 1) {
+            return 1;
+        } else {
+            return n * fact(n - 1);
+        }
+    }
+    fun sum(a, b) {
+        var x = a + b;
+        return x;
+    }
+    write(sum(fact(5), 3));
+    write(x);
+}

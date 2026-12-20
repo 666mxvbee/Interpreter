@@ -91,30 +91,9 @@ func (p *Parser) expect(kind Kind, text string) Token {
 }
 
 func (p *Parser) parseProgram() Stmt {
-	prog := p.parseBlock(true)
+	prog := p.parseBlock()
 	p.expect(TokEOF, "")
 	return prog
-}
-
-func (p *Parser) parseBlock(allowDeclarations bool) Stmt {
-	p.expect(TokLBrace, "")
-	var stmts []Stmt
-	for allowDeclarations && p.is(TokIdent, "var") && p.toks[p.pos+1].Kind == TokIdent {
-		p.next()
-		for {
-			name := p.expect(TokIdent, "").Text
-			stmts = append(stmts, Assign{Name: name, Expr: Const{Value: 0}})
-			if !p.accept(TokComma, "") {
-				break
-			}
-		}
-		p.accept(TokSemi, "")
-	}
-	for len(stmts) == 0 || !p.is(TokRBrace, "") {
-		stmts = append(stmts, p.parseStmt())
-	}
-	p.expect(TokRBrace, "")
-	return seq(stmts)
 }
 
 func seq(stmts []Stmt) Stmt {
@@ -133,7 +112,7 @@ func (p *Parser) parseStmt() Stmt {
 	case TokLBrace:
 		return p.parseBlockOrAssignment()
 	case TokIdent, TokConstructor, TokString, TokCharacter, TokConst, TokLParen, TokLBracket:
-		return p.parseAssign()
+		return p.parseAssignmentOrCall()
 	case TokKeyword:
 		switch t.Text {
 		case "read":
@@ -150,6 +129,14 @@ func (p *Parser) parseStmt() Stmt {
 			return p.parseIf()
 		case "switch":
 			return p.parseSwitch()
+		case "return":
+			p.next()
+			var result Return
+			if !p.is(TokSemi, "") && !p.is(TokRBrace, "") && !p.is(TokPipe, "") {
+				result.Value = p.parseExpr()
+			}
+			p.accept(TokSemi, "")
+			return result
 		case "skip":
 			p.next()
 			p.accept(TokSemi, "")
@@ -190,16 +177,20 @@ func (p *Parser) parseBlockOrAssignment() Stmt {
 				p.pos = start
 			}
 		}()
-		assignment = p.parseAssign()
+		assignment = p.parseAssignmentOrCall()
 	}()
 	if assignment != nil {
 		return assignment
 	}
-	return p.parseBlock(false)
+	return p.parseBlock()
 }
 
-func (p *Parser) parseAssign() Stmt {
+func (p *Parser) parseAssignmentOrCall() Stmt {
 	target := p.parsePostfix()
+	if call, ok := target.(Call); ok {
+		p.accept(TokSemi, "")
+		return call
+	}
 	op := ""
 	if p.is(TokBinop, "") {
 		op = p.next().Text
@@ -371,6 +362,9 @@ func (p *Parser) parsePrimary() Expr {
 	t := p.next()
 	switch t.Kind {
 	case TokIdent:
+		if p.accept(TokLParen, "") {
+			return Call{Name: t.Text, Arguments: parseItems(p, TokRParen, true, p.parseExpr)}
+		}
 		return Var{Name: t.Text}
 	case TokConst, TokCharacter:
 		return Const{Value: p.integerLiteral(t)}

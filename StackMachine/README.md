@@ -3,8 +3,9 @@
 A C# stack machine that executes JSON instruction arrays. It supports signed
 32-bit integers, mutable UTF-8 strings, arrays, S-expressions, and lists, using
 [Language.Runtime](../Shared/README.md) shared with the AST interpreter.
-Its instruction format follows the
-[reference compiler and machine](https://dboulytchev.github.io/sm.html).
+Its instruction format extends the
+[reference compiler and machine](https://dboulytchev.github.io/sm.html)
+with local declarations and calls shared with the Go VM.
 
 ## Build and run
 
@@ -62,6 +63,11 @@ property. Stack notation below places the top on the right.
 | `{"PATT": "array"}` | Replace the top value with `1` if its type matches, or `0` otherwise. Also accepts `int`, `string`, and `sexp`. |
 | `{"PATT": {"tag": {"name": "Pair", "length": 2}}}` | Replace the top value with the result of checking its constructor tag and arity. |
 | `"SCOPE"` | Create a local scope for initializing bindings. |
+| `"BLOCK"` | Start a declaration scope. After initialization, stores require an existing binding. |
+| `{"FUN": {"label": "L_f", "parameters": ["x"]}}` | Push a function value with its entry label and ordered parameter names. |
+| `{"CALL": n}` | Consume the function and its `n` arguments. Start a new frame. |
+| `"RESULT"` | Pop and record the current call's result. Execution continues. |
+| `"RET"` | Restore the caller and push the recorded result, initially zero. |
 | `"ENTER"` | Finish initializing the current scope. |
 | `"LEAVE"` | Remove the current local scope, including during initialization. |
 | `"MF"` | Pop the value being matched and report a match failure. |
@@ -71,9 +77,26 @@ preserve element order and check stack size before allocating their result.
 `BINOP` pops the right operand before the left.
 
 `LD` looks up the nearest binding. During scope initialization, `ST` writes
-to the new scope. After `ENTER`, it updates the nearest existing binding or
-creates a global variable for a new name. These instructions let the CLI
-execute the JSON exported by the Go compiler for a `switch` program.
+to the new scope. After `ENTER`, it updates the nearest existing binding.
+Outside declaration blocks and calls it can also create a global variable.
+The temporary `SCOPE` used for pattern bindings inherits this rule.
+
+Every call has its own parameter bindings, operand stack, result and return
+address. A callee can see active outer bindings and can shadow them. The
+machine checks arity and limits nesting to 256 calls. As in the AST interpreter,
+`return expr` updates the result and `return;` leaves it unchanged. The last
+result wins. The compiler emits `RET` at the end of the body and `DROP` after
+a call used as a statement.
+
+Run the recursive example from the repository root in PowerShell. Both
+executors print `123, 100`.
+
+```powershell
+Push-Location Compiler
+go run . examples/functions.txt
+Pop-Location
+"" | dotnet run --project StackMachine/src/StackMachine.Cli -- Compiler/output/functions.json
+```
 
 For example, this program prints `[9, 2]`:
 

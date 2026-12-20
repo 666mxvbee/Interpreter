@@ -36,6 +36,26 @@ func (SExpression) isExpr() {}
 
 type Stmt interface{ isStmt() }
 
+type Block struct {
+	Declarations []Declaration
+	Body         Stmt
+}
+type Declaration struct {
+	Name       string
+	Parameters []string
+	Body       Stmt
+}
+type Call struct {
+	Name      string
+	Arguments []Expr
+}
+type Return struct{ Value Expr }
+
+func (Block) isStmt()  {}
+func (Call) isExpr()   {}
+func (Call) isStmt()   {}
+func (Return) isStmt() {}
+
 type Read struct{ Name string }
 type Write struct{ Expr Expr }
 type Assign struct {

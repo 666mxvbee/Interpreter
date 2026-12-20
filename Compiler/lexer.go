@@ -55,6 +55,7 @@ var keywords = map[string]bool{
 	"read": true, "write": true, "while": true, "do": true, "for": true,
 	"if": true, "elif": true, "else": true, "skip": true, "length": true,
 	"switch": true, "case": true,
+	"var": true, "fun": true, "return": true,
 }
 
 var binops = []string{"!!", "&&", "==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/", "%", ":"}
