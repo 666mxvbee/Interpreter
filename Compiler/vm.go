@@ -2,6 +2,15 @@ package main
 
 import "fmt"
 
+const maxCallDepth = 256
+
+type callFrame struct {
+	resume     int
+	operands   []Value
+	parameters *variableScope
+	result     Value
+}
+
 func Run(code []Instr, input []int) ([]int, error) {
 	values := make([]Value, len(input))
 	for i, number := range input {
@@ -44,6 +53,7 @@ func RunValues(code []Instr, input []Value) (output []Value, err error) {
 	}
 	scope := newVariableScope(nil)
 	var stack []Value
+	var calls []callFrame
 	pc := 0
 	defer func() {
 		if err != nil {
@@ -101,14 +111,81 @@ func RunValues(code []Instr, input []Value) (output []Value, err error) {
 			if _, err := pop(); err != nil {
 				return nil, err
 			}
-		case "SCOPE":
+		case "FUN":
+			spec := instruction.Arg.(FunctionSpec)
+			stack = append(stack, &spec)
+		case "CALL":
+			if len(calls) >= maxCallDepth {
+				return nil, fmt.Errorf("function call depth limit exceeded")
+			}
+			args, err := popElements(instruction.Arg.(int))
+			if err != nil {
+				return nil, err
+			}
+			callee, err := pop()
+			if err != nil {
+				return nil, err
+			}
+			fn, ok := callee.(*FunctionSpec)
+			if !ok {
+				return nil, fmt.Errorf("CALL requires a function")
+			}
+			if len(fn.Parameters) != len(args) {
+				return nil, fmt.Errorf("expected %d arguments, got %d", len(fn.Parameters), len(args))
+			}
+			entry, err := jump(fn.Label)
+			if err != nil {
+				return nil, err
+			}
 			scope = newVariableScope(scope)
+			scope.initializing = false
+			scope.strict = true
+			for i, name := range fn.Parameters {
+				scope.variables[name] = args[i]
+			}
+			calls = append(calls, callFrame{
+				resume:     pc + 1,
+				operands:   stack,
+				parameters: scope,
+				result:     IntegerValue(0),
+			})
+			stack = nil
+			pc = entry
+		case "RESULT":
+			if len(calls) == 0 {
+				return nil, fmt.Errorf("RESULT outside a function")
+			}
+			result, err := pop()
+			if err != nil {
+				return nil, err
+			}
+			calls[len(calls)-1].result = result
+		case "RET":
+			if len(calls) == 0 {
+				return nil, fmt.Errorf("RET outside a function")
+			}
+			frame := calls[len(calls)-1]
+			if scope != frame.parameters || len(stack) != 0 {
+				return nil, fmt.Errorf("unbalanced function frame")
+			}
+			calls = calls[:len(calls)-1]
+			scope = scope.parent
+			stack = append(frame.operands, frame.result)
+			pc = frame.resume - 1
+		case "SCOPE", "BLOCK":
+			scope = newVariableScope(scope)
+			if instruction.Op == "BLOCK" {
+				scope.strict = true
+			}
 		case "ENTER":
 			if !scope.initializing {
 				return nil, fmt.Errorf("ENTER requires a scope being initialized")
 			}
 			scope.initializing = false
 		case "LEAVE":
+			if len(calls) > 0 && scope == calls[len(calls)-1].parameters {
+				return nil, fmt.Errorf("LEAVE cannot remove a call frame")
+			}
 			if scope.parent == nil {
 				return nil, fmt.Errorf("LEAVE requires a local scope")
 			}
@@ -167,7 +244,9 @@ func RunValues(code []Instr, input []Value) (output []Value, err error) {
 			if err != nil {
 				return output, err
 			}
-			scope.store(name, value)
+			if err := scope.store(name, value); err != nil {
+				return nil, err
+			}
 		case "CONST":
 			number, ok := instruction.Arg.(int)
 			if !ok {
@@ -288,6 +367,9 @@ func RunValues(code []Instr, input []Value) (output []Value, err error) {
 		default:
 			return output, fmt.Errorf("unknown instruction %s", instruction.Op)
 		}
+	}
+	if len(calls) > 0 {
+		return nil, fmt.Errorf("function ended without RET")
 	}
 	return output, nil
 }
