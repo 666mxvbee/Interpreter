@@ -6,9 +6,12 @@ namespace StackMachine.Core.Execution;
 
 internal sealed class MachineState
 {
-    private readonly Stack<RuntimeValue> _stack = new();
+    private const int MaximumCallDepth = 256;
+
+    private readonly Stack<CallFrame> _calls = new();
     private readonly Queue<RuntimeValue> _input;
     private readonly List<(RuntimeValue Value, int Instruction)> _output = new();
+    private Stack<RuntimeValue> _stack = new();
     private VariableScope _scope = new(null);
 
     public MachineState(IEnumerable<RuntimeValue> input)
@@ -44,12 +47,25 @@ internal sealed class MachineState
     public void Store(string variableName, RuntimeValue value)
     {
         VariableScope scope = _scope.Initializing ? _scope : FindBindingScope(variableName);
+        if (!_scope.Initializing)
+        {
+            if (!scope.Bindings.TryGetValue(variableName, out RuntimeValue? current) && _scope.Strict)
+            {
+                throw new LanguageRuntimeException($"Undefined variable \"{variableName}\"");
+            }
+
+            if (current is MachineFunction)
+            {
+                throw new LanguageRuntimeException($"Cannot assign to function {variableName}");
+            }
+        }
+
         scope.Bindings[variableName] = value;
     }
 
-    public void BeginScope()
+    public void BeginScope(bool strict = false)
     {
-        _scope = new VariableScope(_scope);
+        _scope = new VariableScope(_scope, strict);
     }
 
     public void EnterScope()
@@ -64,7 +80,56 @@ internal sealed class MachineState
 
     public void LeaveScope()
     {
+        if (_calls.TryPeek(out CallFrame? frame) && _scope == frame.Parameters)
+        {
+            throw new LanguageRuntimeException("LEAVE cannot remove a call frame");
+        }
+
         _scope = _scope.Parent ?? throw new LanguageRuntimeException("LEAVE requires a local scope");
+    }
+
+    public void Call(int entry, IReadOnlyList<string> names, IReadOnlyList<RuntimeValue> arguments)
+    {
+        if (_calls.Count >= MaximumCallDepth)
+        {
+            throw new LanguageRuntimeException("Function call depth limit exceeded");
+        }
+
+        if (names.Count != arguments.Count)
+        {
+            throw new LanguageRuntimeException($"Expected {names.Count} arguments, got {arguments.Count}");
+        }
+
+        BeginScope(strict: true);
+        for (int i = 0; i < names.Count; i++)
+        {
+            Store(names[i], arguments[i]);
+        }
+
+        EnterScope();
+        _calls.Push(new CallFrame(ProgramCounter + 1, _stack, _scope));
+        _stack = new Stack<RuntimeValue>();
+        JumpTo(entry);
+    }
+
+    public void SetResult(RuntimeValue value)
+    {
+        CurrentFrame().Result = value;
+    }
+
+    public void Return()
+    {
+        CallFrame frame = CurrentFrame();
+        if (_scope != frame.Parameters || _stack.Count != 0)
+        {
+            throw new LanguageRuntimeException("Unbalanced function frame");
+        }
+
+        _calls.Pop();
+        LeaveScope();
+        _stack = frame.Operands;
+        Push(frame.Result);
+        JumpTo(frame.Resume);
     }
 
     public void Write(RuntimeValue value)
@@ -85,6 +150,11 @@ internal sealed class MachineState
 
     public IReadOnlyList<RuntimeValue> CreateOutputSnapshot()
     {
+        if (_calls.Count != 0)
+        {
+            throw new MachineExecutionException("Function ended without RET");
+        }
+
         foreach ((RuntimeValue value, int instruction) in _output)
         {
             try
@@ -112,8 +182,22 @@ internal sealed class MachineState
         return scope;
     }
 
-    private sealed class VariableScope(VariableScope? parent)
+    private CallFrame CurrentFrame()
     {
+        return _calls.TryPeek(out CallFrame? frame)
+            ? frame
+            : throw new LanguageRuntimeException("No active function");
+    }
+
+    private sealed record CallFrame(int Resume, Stack<RuntimeValue> Operands, VariableScope Parameters)
+    {
+        public RuntimeValue Result { get; set; } = new IntegerValue(0);
+    }
+
+    private sealed class VariableScope(VariableScope? parent, bool strict = false)
+    {
+        public bool Strict { get; } = strict || parent?.Strict == true;
+
         public VariableScope? Parent { get; } = parent;
 
         public Dictionary<string, RuntimeValue> Bindings { get; } = new(StringComparer.Ordinal);

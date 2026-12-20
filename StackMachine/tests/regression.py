@@ -53,6 +53,17 @@ class MachineTests(unittest.TestCase):
         self.succeeds([], "")
         self.succeeds([{"ARRAY": 0}, "WRITE", {"SEXP": ["nil", 0]}, "WRITE"], "[], {}\n")
 
+    def test_function_frames_are_isolated(self):
+        entry = [{"CONST": 42}, {"FUN": {"label": "f", "parameters": []}},
+                 {"CALL": 0}, {"JMP": "end"}, {"LABEL": "f"}]
+        self.fails(entry + ["DROP", "RET", {"LABEL": "end"}], "Exhausted stack")
+        self.fails(entry + ["LEAVE"], "call frame")
+        self.fails(entry, "without RET")
+        self.fails(["RET"], "No active function")
+        self.fails([{"CONST": 1}, "RESULT"], "No active function")
+        self.fails([{"CALL": -1}], "Invalid")
+        self.fails([{"FUN": {"label": "f", "parameters": [42]}}], "Invalid")
+
     def test_structured_input_from_file(self):
         self.succeeds(["READ", "WRITE", "READ", "WRITE"],
                       '"abc", [1, []]\n', '"abc", [1, []]', True)

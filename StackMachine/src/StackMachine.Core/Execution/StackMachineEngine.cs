@@ -34,6 +34,12 @@ public sealed class StackMachineEngine
     {
         switch (instruction)
         {
+            case CallInstruction call:
+                ExecuteCall(call, state, labels);
+                return;
+            case ReturnInstruction:
+                state.Return();
+                return;
             case ReadInstruction:
                 if (!state.TryRead(out RuntimeValue? input) || input is null)
                 {
@@ -77,17 +83,6 @@ public sealed class StackMachineEngine
                 RuntimeValue destination = Pop(state);
                 destination.SetElement(position.AsInteger(), value);
                 break;
-            case LoadInstruction load:
-                if (!state.TryLoad(load.VariableName, out RuntimeValue? loaded) || loaded is null)
-                {
-                    throw new LanguageRuntimeException($"Undefined variable \"{load.VariableName}\"");
-                }
-
-                state.Push(loaded);
-                break;
-            case StoreInstruction store:
-                state.Store(store.VariableName, Pop(state));
-                break;
             case BinaryOperationInstruction binary:
                 RequireStack(state, 2);
                 RuntimeValue right = Pop(state);
@@ -108,17 +103,45 @@ public sealed class StackMachineEngine
             case null:
                 throw new LanguageRuntimeException("Instruction cannot be null");
             default:
-                ExecutePatternInstruction(instruction, state);
+                ExecuteScopeOrPatternInstruction(instruction, state);
                 break;
         }
 
         state.MoveNext();
     }
 
-    private static void ExecutePatternInstruction(Instruction instruction, MachineState state)
+    private static void ExecuteCall(CallInstruction call, MachineState state, LabelTable labels)
+    {
+        RuntimeValue[] arguments = PopElements(call.ArgumentCount, state);
+        if (Pop(state) is not MachineFunction function)
+        {
+            throw new LanguageRuntimeException("CALL requires a function");
+        }
+
+        state.Call(Resolve(function.Definition.Label, labels), function.Definition.Parameters, arguments);
+    }
+
+    private static void ExecuteScopeOrPatternInstruction(Instruction instruction, MachineState state)
     {
         switch (instruction)
         {
+            case FunctionInstruction function:
+                state.Push(new MachineFunction(function));
+                break;
+            case ResultInstruction:
+                state.SetResult(Pop(state));
+                break;
+            case LoadInstruction load:
+                if (!state.TryLoad(load.VariableName, out RuntimeValue? loaded) || loaded is null)
+                {
+                    throw new LanguageRuntimeException($"Undefined variable \"{load.VariableName}\"");
+                }
+
+                state.Push(loaded);
+                break;
+            case StoreInstruction store:
+                state.Store(store.VariableName, Pop(state));
+                break;
             case DuplicateInstruction:
                 RuntimeValue top = Pop(state);
                 state.Push(top);
@@ -129,6 +152,9 @@ public sealed class StackMachineEngine
                 break;
             case ScopeInstruction:
                 state.BeginScope();
+                break;
+            case BlockInstruction:
+                state.BeginScope(strict: true);
                 break;
             case EnterScopeInstruction:
                 state.EnterScope();
