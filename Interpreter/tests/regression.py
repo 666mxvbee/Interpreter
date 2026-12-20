@@ -201,8 +201,10 @@ class InterpreterTests(unittest.TestCase):
         self.succeeds(sequence(write(string('a"\\\nb')), write({"length": string("")}),
                                 write(string(""))), '"a"\\\nb", 0, ""\n')
 
-    def test_strings_do_not_support_concatenation(self):
-        self.fails(write(binary("+", string("a"), string("b"))), "integer")
+    def test_string_concatenation_creates_a_fresh_value(self):
+        self.succeeds(sequence(assign("s", string("a")), assign("t", binary("+", var("s"), string("b"))),
+                                set_element(var("s"), 0, const(90)), write(var("s")), write(var("t"))),
+                      '"Z", "ab"\n')
 
     def test_string_byte_validation(self):
         for invalid in (const(-1), const(256), string("Z"), array(const(90))):
@@ -224,11 +226,13 @@ class InterpreterTests(unittest.TestCase):
         self.succeeds(sequence(*(write(binary(op, a, b)) for op, a, b, _ in cases)),
                       ", ".join(str(expected) for _, _, _, expected in cases) + "\n")
 
-    def test_comparison_of_different_types_is_an_error(self):
+    def test_mixed_types_are_unequal_and_have_no_order(self):
         for left, right in ((const(1), string("1")), (string("1"), const(1)),
                             (array(const(1)), const(1))):
             with self.subTest(left=left):
-                self.fails(write(binary("==", left, right)), "Runtime error")
+                self.succeeds(sequence(write(binary("==", left, right)), write(binary("!=", left, right))),
+                              "0, 1\n")
+                self.fails(write(binary("<", left, right)), "same type")
 
     def test_index_bounds_for_reads_and_writes(self):
         for source in (array(const(1), const(2)), string("ab")):

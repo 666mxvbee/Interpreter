@@ -7,11 +7,6 @@ public static class BinaryOperations
 {
     public static RuntimeValue Evaluate(string operation, RuntimeValue left, RuntimeValue right)
     {
-        return Evaluate(operation, left, right, extendedOperators: false);
-    }
-
-    public static RuntimeValue Evaluate(string operation, RuntimeValue left, RuntimeValue right, bool extendedOperators)
-    {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
@@ -21,25 +16,23 @@ public static class BinaryOperations
             return new SExpressionValue("cons", new[] { left, right });
         }
 
-        if (extendedOperators && operation == "+" && (left is StringValue || right is StringValue))
+        if (operation == "+" && (left is StringValue || right is StringValue))
         {
             return StringValue.Concat(left, right);
         }
 
-        if (operation is "==" or "!=" or "<" or "<=" or ">" or ">=")
+        if (operation is "==" or "!=")
         {
-            int? comparison = extendedOperators
-                ? RuntimeValueComparer.CompareStructural(left, right)
-                : RuntimeValueComparer.Compare(left, right);
-            if (comparison is null && operation != "==")
-            {
-                throw new LanguageRuntimeException("Comparison requires values of the same type");
-            }
+            bool equal = RuntimeValueComparer.AreEqual(left, right);
+            bool matches = operation == "==" ? equal : !equal;
+            return new IntegerValue(matches ? 1 : 0);
+        }
 
+        if (operation is "<" or "<=" or ">" or ">=")
+        {
+            int comparison = RuntimeValueComparer.Compare(left, right);
             bool result = operation switch
             {
-                "==" => comparison == 0,
-                "!=" => comparison != 0,
                 "<" => comparison < 0,
                 "<=" => comparison <= 0,
                 ">" => comparison > 0,

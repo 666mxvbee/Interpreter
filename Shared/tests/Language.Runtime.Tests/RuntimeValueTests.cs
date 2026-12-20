@@ -116,6 +116,7 @@ public sealed class RuntimeValueTests
         var list = SExpressionValue.FromList(new[] { new IntegerValue(1) });
         list.SetElement(1, list);
         Assert.Throws<LanguageRuntimeException>(() => RuntimeValueFormatter.Format(list));
+        Assert.Throws<LanguageRuntimeException>(() => BinaryOperations.Evaluate("!=", list, list));
     }
 
     [Fact]
@@ -127,14 +128,27 @@ public sealed class RuntimeValueTests
     }
 
     [Fact]
-    public void ComparisonsFollowReferenceTypeRules()
+    public void OrderingComparesStructuresAndRejectsMixedTypes()
     {
         var shorter = new ArrayValue(new[] { new IntegerValue(9) });
         var longer = new ArrayValue(new[] { new IntegerValue(1), new IntegerValue(2) });
         Assert.True(RuntimeValueComparer.Compare(shorter, longer) < 0);
         var constructor = new SExpressionValue("Nil", Array.Empty<RuntimeValue>());
-        Assert.Throws<LanguageRuntimeException>(() => RuntimeValueComparer.Compare(constructor, constructor));
+        Assert.Equal(0, RuntimeValueComparer.Compare(constructor, constructor));
         Assert.Throws<LanguageRuntimeException>(() => RuntimeValueComparer.Compare(new IntegerValue(1), new StringValue("1")));
+    }
+
+    [Fact]
+    public void ConcatenationCopiesMutableBytesWithoutDecodingThem()
+    {
+        var original = new StringValue("a");
+        original.SetElement(0, new IntegerValue(255));
+        RuntimeValue result = BinaryOperations.Evaluate("+", original, new IntegerValue(3));
+        original.SetElement(0, new IntegerValue(65));
+
+        Assert.Equal(2, result.GetLength());
+        Assert.Equal(255, result.GetElement(0).AsInteger());
+        Assert.Equal(51, result.GetElement(1).AsInteger());
     }
 
     [Fact]

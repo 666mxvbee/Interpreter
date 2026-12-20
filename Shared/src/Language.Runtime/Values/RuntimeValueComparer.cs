@@ -6,17 +6,16 @@ public static class RuntimeValueComparer
 {
     public static int Compare(RuntimeValue left, RuntimeValue right)
     {
-        return CompareCore(left, right, includeSExpressions: false)
-            ?? throw new LanguageRuntimeException(
-                "Comparison requires two integers, two strings, or two arrays with comparable elements");
+        return CompareCore(left, right)
+            ?? throw new LanguageRuntimeException("Comparison requires values of the same type");
     }
 
-    internal static int? CompareStructural(RuntimeValue left, RuntimeValue right)
+    internal static bool AreEqual(RuntimeValue left, RuntimeValue right)
     {
-        return CompareCore(left, right, includeSExpressions: true);
+        return CompareCore(left, right) == 0;
     }
 
-    private static int? CompareCore(RuntimeValue left, RuntimeValue right, bool includeSExpressions)
+    private static int? CompareCore(RuntimeValue left, RuntimeValue right)
     {
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
@@ -57,7 +56,7 @@ public static class RuntimeValueComparer
 
                     continue;
 
-                case (SExpressionValue first, SExpressionValue second) when includeSExpressions:
+                case (SExpressionValue first, SExpressionValue second):
                     int tagOrder = string.CompareOrdinal(first.Tag, second.Tag);
                     if (tagOrder != 0)
                     {
@@ -70,6 +69,11 @@ public static class RuntimeValueComparer
                     break;
 
                 default:
+                    if (item.Left.GetType() == item.Right.GetType())
+                    {
+                        throw new LanguageRuntimeException($"Cannot compare values of type {item.Left.GetType().Name}");
+                    }
+
                     return null;
             }
 
