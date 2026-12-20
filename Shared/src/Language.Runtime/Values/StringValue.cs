@@ -61,7 +61,7 @@ public sealed class StringValue : RuntimeValue
             throw new LanguageRuntimeException("Concatenated string is too long");
         }
 
-        var result = new byte[first.Length + second.Length];
+        byte[] result = new byte[first.Length + second.Length];
         first.CopyTo(result, 0);
         second.CopyTo(result, first.Length);
         return new StringValue(result);
