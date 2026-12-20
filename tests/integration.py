@@ -160,6 +160,37 @@ class IntegrationTests(unittest.TestCase):
         self.check_program("{ read(a); read(b); write(a / b); write(a % b); }",
                            "-2147483648, -1", "-2147483648, 0\n")
 
+    def test_integer_and_string_literals_are_unequal(self):
+        expression = {"binop": "!=", "left": {"const": 1}, "right": {"string": "1"}}
+        self.check_program('{ write(1 != "1"); }', expected="1\n",
+                           ast_json=json.dumps({"write": expression}))
+
+    def test_value_operators_across_all_executors(self):
+        cases = [
+            ('"abc", 3', "+", '"abc3"'),
+            ('-2147483648, "Я"', "+", '"-2147483648Я"'),
+            ('"Я", "abc"', "+", '"Яabc"'),
+            ('1, "1"', "==", "0"),
+            ('1, "1"', "!=", "1"),
+            ('A(B([1])), A(B(["1"]))', "!=", "1"),
+            ('Pair(1, 2), Pair(1, 2)', "==", "1"),
+            ('Pair(1, 2), Pair(1, 2)', "!=", "0"),
+            ('A(9, 9), B(1)', "<", "1"),
+            ('A(9), A(1, 2)', "<", "1"),
+            ('A(B(0), [1]), A(B(1), ["x"])', "<", "1"),
+            ('{1, 2}, {1, 3}', "<", "1"),
+            ('A(B([1])), A(B(["1"]))', ">=", None),
+            ('"x", [1]', "+", None),
+        ]
+        for values, operator, expected in cases:
+            with self.subTest(values=values, operator=operator):
+                expression = {"binop": operator, "left": {"var": "a"}, "right": {"var": "b"}}
+                body = {"seq": {"left": {"read": "b"}, "right": {"write": expression}}}
+                ast = {"seq": {"left": {"read": "a"}, "right": body}}
+                source = "{ read(a); read(b); write(a " + operator + " b); }"
+                self.check_program(source, values, expected + "\n" if expected is not None else "",
+                                   fails=expected is None, ast_json=json.dumps(ast))
+
     def test_invalid_input_discards_output(self):
         for input_text in ("2147483648", "-2147483649", "1,", "[1,]", '"bad\\q"'):
             with self.subTest(input=input_text):
