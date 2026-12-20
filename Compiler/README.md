@@ -1,8 +1,8 @@
 # Compiler
 
-A Go compiler for the [reference language](https://dboulytchev.github.io/eval.html),
-with JSON output compatible with the C# stack machine and the
-[reference compiler](https://dboulytchev.github.io/sm.html).
+A Go compiler for the [reference language](https://dboulytchev.github.io/eval.html).
+Its JSON instruction format extends the [reference machine](https://dboulytchev.github.io/sm.html)
+with blocks and function calls shared by the Go and C# virtual machines.
 
 ## Where the stack machine is
 
@@ -57,6 +57,53 @@ and `2` for invalid command-line arguments.
 
 Tests: `go test ./...`
 
+## macOS ARM64 and the C runtime
+
+Run these commands from `Compiler/` on an Apple Silicon Mac with Clang installed.
+
+```sh
+go run . --asm examples/native.txt
+clang -arch arm64 -std=c11 output/native.s runtime/runtime.c -o output/native
+./output/native < examples/native.input
+```
+
+The example reads `3, 4` and prints `42, 3`. The first value is `(3 + 4) * 6`.
+The second counts the three UTF-8 bytes in `"Я!"`. The compiler can generate
+the assembly on Windows too. Link the C runtime even for arithmetic programs.
+
+The native backend translates straight-line instructions for integer constants,
+variables, nested declaration blocks, integer `+`, `-`, `*`, integer input
+and output, string literals and string length. Branches, user functions,
+arrays, indexing and printing strings require the VM. The runtime rejects
+invalid types and out-of-range input. It buffers writes until successful exit.
+
+* Each value occupies one 64-bit word. A Fixnum stores the 32-bit integer
+  bit pattern shifted left one bit with bit zero set. Arithmetic uses 32-bit
+  registers so overflow wraps. An aligned object pointer has bit zero clear.
+* `rt_string` allocates a fresh object with `malloc`. Its header stores a
+  32-bit type and a 32-bit byte count. The payload holds exactly that many
+  bytes. Embedded zero bytes count towards the length. Objects live until exit.
+* The generated code keeps the local variable base in `x19`, saves the return
+  address and uses 16-byte operand slots to preserve stack alignment at C calls.
+
+`go test ./...` compiles the runtime tests when `cc` or `gcc` is available.
+On macOS ARM64 it also assembles, links and executes the native example.
+
+## Local declarations and recursive calls
+
+Run `go run . examples/functions.txt` to execute the example and write
+`output/functions.json`. The program evaluates `sum(fact(5), 3)` and then
+reads an outer variable shadowed inside `sum`. It prints `123, 100`.
+
+Use `var` and `fun` at the start of a block. All names exist before the
+initializers run, so functions may call one another. Variables start at zero.
+The reference frontend places the last initializer first, including across
+separate declarations in one block. Assignments in the body run in source order.
+Calls evaluate arguments from left to right. Names resolve in active scopes,
+including those of the caller. A function can be passed or returned as a value.
+The [instruction table](../StackMachine/README.md#instruction-set) describes
+call frames and how the language handles `return`.
+
 ## Structure
 
 | File          | What it does                                                                         |
@@ -66,6 +113,9 @@ Tests: `go test ./...`
 | `parser.go`   | Recursive descent over the grammar; operator priorities via precedence climbing      |
 | `compiler.go` | Generates SM instructions from the AST and prints them as JSON                       |
 | `vm.go`       | SM interpreter for running the compiled program                                      |
+| `functions.go` | Block parsing, function declarations and call generation |
+| `macasm.go` | macOS ARM64 assembly generation |
+| `runtime/runtime.c` | Native integer I/O and heap strings |
 | `values.go`   | Runtime values, reference sharing, comparison, indexing, and formatting |
 | `input.go`    | Parses literal input values |
 | `main.go`     | Parses arguments, reads the file, writes the result                                  |
