@@ -134,9 +134,15 @@ constructor shares its object.
 
 Constructors have uppercase names and optional arguments. Lists desugar to
 `cons(head, tail)` and `nil` S-expressions. Indexing and `.length` work on
-constructor arguments. S-expressions, including lists, cannot be compared.
-Integers, strings, and arrays compare with values of the same type; array
-comparison checks lengths before elements.
+constructor arguments.
+
+The Go VM uses `BINOP +` to join two strings or a string and an integer in
+either order. The result is a fresh string with integers written in decimal.
+Strings compare by bytes, arrays by length then elements, and S-expressions
+by tag, argument count, then arguments. Comparison stops at the first
+difference. Values of different types are unequal, even inside structures.
+For example, `1 == "1"` yields `0` and `1 != "1"` yields `1`. Ordering values
+of different types raises a runtime error.
 
 New code-generation rules:
 
@@ -177,7 +183,7 @@ execution. A missing conditional-jump target is an error only when that jump
 is actually taken. Wrong instruction arguments, unknown variables, exhausted
 input, stack underflow, invalid indices, and wrong value types return errors.
 
-Recursive parsing, AST compilation, input conversion, array comparison, and
+Recursive parsing, AST compilation, input conversion, structural comparison, and
 output formatting use a limit of 512 active recursive levels. Parser helper
 calls and desugared list cells count toward the relevant limit, so this is
 not a promise to accept 512 nested source delimiters. Straight-line statement

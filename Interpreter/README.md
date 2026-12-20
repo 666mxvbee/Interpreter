@@ -264,9 +264,12 @@ source spelling cannot be recovered from the exported AST.
   on those arguments. `Cons(1, Nil)` is a generic constructor; lists use the
   reserved lowercase `cons` and `nil` tags. The `:` operator constructs a list
   cell; reference-generated JSON can represent it directly as a `cons` node.
-- Comparisons accept two integers, two strings, or two arrays. Strings compare
-  by bytes. Arrays compare lengths first, then elements when lengths match.
-  Different types and S-expressions are not comparable.
+- `+` joins two strings or a string and an integer in either order, producing
+  a fresh string. For example, `"a" + 2` yields `"a2"`.
+- Strings compare by bytes, arrays by length then elements, and S-expressions
+  by tag, argument count, then arguments. Different types are unequal even
+  inside structures. For example, `1 != "1"` yields `1`. Ordering values of
+  different types raises a language error.
 - Unknown variables, unsuitable types, invalid indices, and exhausted input
   produce controlled language errors.
 
@@ -302,7 +305,7 @@ JSON AST nesting is limited to 512 JSON containers. Input, expression evaluation
 output, and value comparison use explicit stacks and a nesting limit of 4096.
 Long statement sequences execute without recursive calls. At most 256 function
 calls can be active at once. Exceeding the limit produces a language error.
-Cycles encountered during formatting or array comparison produce controlled
+Cycles encountered during formatting or structural comparison produce controlled
 errors. Repeated references to an acyclic child remain valid.
 
 ~~~sh
