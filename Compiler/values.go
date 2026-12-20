@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -118,18 +119,33 @@ func setElement(destination Value, index int32, value Value) error {
 	return nil
 }
 
-func compareValues(left, right Value, active map[[2]*ArrayValue]bool) (int, error) {
+func concatBytes(value Value) ([]byte, error) {
+	switch value := value.(type) {
+	case IntegerValue:
+		return strconv.AppendInt(nil, int64(value), 10), nil
+	case *StringValue:
+		if value != nil {
+			return value.Bytes, nil
+		}
+	}
+	return nil, fmt.Errorf("concatenation requires a string or integer")
+}
+
+var errComparisonType = errors.New("comparison requires values of the same type")
+
+func compareValues(left, right Value, active map[[2]Value]bool) (int, error) {
 	if err := validateValue(left); err != nil {
 		return 0, err
 	}
 	if err := validateValue(right); err != nil {
 		return 0, err
 	}
+	var first, second []Value
 	switch left := left.(type) {
 	case IntegerValue:
 		right, ok := right.(IntegerValue)
 		if !ok {
-			return 0, fmt.Errorf("comparison requires values of the same type")
+			return 0, errComparisonType
 		}
 		if left < right {
 			return -1, nil
@@ -141,44 +157,76 @@ func compareValues(left, right Value, active map[[2]*ArrayValue]bool) (int, erro
 	case *StringValue:
 		right, ok := right.(*StringValue)
 		if !ok {
-			return 0, fmt.Errorf("comparison requires values of the same type")
+			return 0, errComparisonType
 		}
 		return bytes.Compare(left.Bytes, right.Bytes), nil
 	case *ArrayValue:
 		right, ok := right.(*ArrayValue)
 		if !ok {
-			return 0, fmt.Errorf("comparison requires values of the same type")
+			return 0, errComparisonType
 		}
-		if len(left.Elements) < len(right.Elements) {
-			return -1, nil
+		first, second = left.Elements, right.Elements
+	case *SExpressionValue:
+		right, ok := right.(*SExpressionValue)
+		if !ok {
+			return 0, errComparisonType
 		}
-		if len(left.Elements) > len(right.Elements) {
-			return 1, nil
+		if order := strings.Compare(left.Name, right.Name); order != 0 {
+			return order, nil
 		}
-		pair := [2]*ArrayValue{left, right}
-		if active[pair] {
+		first, second = left.Arguments, right.Arguments
+	}
+	if len(first) < len(second) {
+		return -1, nil
+	}
+	if len(first) > len(second) {
+		return 1, nil
+	}
+	pair := [2]Value{left, right}
+	if active[pair] {
+		if _, ok := left.(*ArrayValue); ok {
 			return 0, fmt.Errorf("cannot compare cyclic arrays")
 		}
-		if len(active) >= maxNestingDepth {
-			return 0, fmt.Errorf("comparison nesting exceeds the limit of %d", maxNestingDepth)
-		}
-		active[pair] = true
-		defer delete(active, pair)
-		for i, element := range left.Elements {
-			comparison, err := compareValues(element, right.Elements[i], active)
-			if err != nil || comparison != 0 {
-				return comparison, err
-			}
-		}
-		return 0, nil
+		return 0, fmt.Errorf("cannot compare cyclic S-expressions")
 	}
-	return 0, fmt.Errorf("S-expressions cannot be compared")
+	if len(active) >= maxNestingDepth {
+		return 0, fmt.Errorf("comparison nesting exceeds the limit of %d", maxNestingDepth)
+	}
+	active[pair] = true
+	defer delete(active, pair)
+	for i, element := range first {
+		comparison, err := compareValues(element, second[i], active)
+		if err != nil || comparison != 0 {
+			return comparison, err
+		}
+	}
+	return 0, nil
 }
 
 func binaryValue(op string, left, right Value) (Value, error) {
 	switch op {
+	case "+":
+		_, leftString := left.(*StringValue)
+		_, rightString := right.(*StringValue)
+		if leftString || rightString {
+			a, err := concatBytes(left)
+			if err != nil {
+				return nil, err
+			}
+			b, err := concatBytes(right)
+			if err != nil {
+				return nil, err
+			}
+			if len(a) > maxInteger-len(b) {
+				return nil, fmt.Errorf("concatenated string is too long")
+			}
+			return &StringValue{Bytes: bytes.Join([][]byte{a, b}, nil)}, nil
+		}
 	case "==", "!=", "<", "<=", ">", ">=":
-		comparison, err := compareValues(left, right, make(map[[2]*ArrayValue]bool))
+		comparison, err := compareValues(left, right, make(map[[2]Value]bool))
+		if err == errComparisonType && (op == "==" || op == "!=") {
+			return IntegerValue(boolToInt(op == "!=")), nil
+		}
 		if err != nil {
 			return nil, err
 		}

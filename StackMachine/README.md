@@ -100,8 +100,9 @@ call starts with fresh memory, stack, input queue, and pending output.
 ## Values and operators
 
 Operators are `+ - * / %`, `== != < <= > >=`, `&&`, `!!` (OR), and `:`
-(list cons). Arithmetic and logic require integers. Logic validates both
-operands and returns zero or one.
+(list cons). Arithmetic and logic require integers except that `+` also joins
+two strings or a string and an integer in either order. Concatenation creates
+a fresh string. Logic validates both operands and returns zero or one.
 
 Arithmetic uses signed 32-bit wrapping for addition, subtraction, and
 multiplication. Division truncates toward zero; remainder has the dividend's
@@ -114,9 +115,11 @@ length and heterogeneous elements. S-expressions have a tag and mutable
 arguments; `LENGTH`, `ELEM`, and `SET` operate on those arguments.
 
 Assigning a string, array, or S-expression shares a reference. Literal
-instructions create a fresh value each time they execute. Comparisons support
-pairs of integers, strings, or arrays; arrays compare lengths first, then
-elements. Mixed types and S-expressions are not comparable.
+instructions create a fresh value each time they execute. Strings compare by
+bytes, arrays by length then elements, and S-expressions by tag, argument count,
+then arguments. Different types are unequal (`1 != "1"` yields `1`). Ordering
+values of different types raises a language error. These rules also apply to
+nested values, as described in [Language.Runtime](../Shared/README.md).
 
 Generic constructors print as `Cons (1, Nil)`. Lists use the reserved
 lowercase tags `cons` with two arguments and `nil` with none, and print as

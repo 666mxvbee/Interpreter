@@ -16,13 +16,23 @@ public static class BinaryOperations
             return new SExpressionValue("cons", new[] { left, right });
         }
 
-        if (operation is "==" or "!=" or "<" or "<=" or ">" or ">=")
+        if (operation == "+" && (left is StringValue || right is StringValue))
+        {
+            return StringValue.Concat(left, right);
+        }
+
+        if (operation is "==" or "!=")
+        {
+            bool equal = RuntimeValueComparer.AreEqual(left, right);
+            bool matches = operation == "==" ? equal : !equal;
+            return new IntegerValue(matches ? 1 : 0);
+        }
+
+        if (operation is "<" or "<=" or ">" or ">=")
         {
             int comparison = RuntimeValueComparer.Compare(left, right);
             bool result = operation switch
             {
-                "==" => comparison == 0,
-                "!=" => comparison != 0,
                 "<" => comparison < 0,
                 "<=" => comparison <= 0,
                 ">" => comparison > 0,

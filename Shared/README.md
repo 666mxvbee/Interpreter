@@ -13,7 +13,7 @@ and has no dependency on AST nodes, machine instructions, CLI, or Go code.
 | Arithmetic | `IntegerArithmetic`, `BinaryOperations` | Apply shared `int32` arithmetic, logic, comparisons, and cons |
 | Input | `ValueInputReader` | Parse integers, strings, arrays, constructors, and lists |
 | Formatting | `RuntimeValueFormatter` | Produce the common reference-compatible textual output |
-| Comparison | `RuntimeValueComparer` | Compare integers, UTF-8 strings, and arrays |
+| Comparison | `RuntimeValueComparer` | Compare integers, strings, arrays, and S-expressions |
 | Errors | `LanguageRuntimeException` | Report controlled language failures with optional causes |
 | Limits | `RuntimeLimits.MaximumNestingDepth` | Bound nested runtime work |
 
@@ -57,8 +57,16 @@ formatted.
 - Signed `int32` arithmetic wraps for `+`, `-`, and `*`. Division truncates
   toward zero and handles `int.MinValue / -1` explicitly. Zero divisors are
   controlled errors.
-- Strings compare by bytes. Arrays compare length first, then elements.
-  Different types and S-expressions cannot be compared.
+- With a string on either side, `+` concatenates two strings or a string and
+  an integer. It copies the bytes into a fresh string and writes integers in
+  decimal form. For example, `"x" + 3` yields `"x3"` and `3 + "x"` yields `"3x"`.
+- Strings compare by bytes. Arrays compare by length, then by element.
+  S-expressions compare by tag, then argument count, then arguments.
+  Both structures compare their contents from left to right and stop at the
+  first difference. Lists follow the same rules as other S-expressions.
+- When a comparison reaches values of different types, even inside a structure,
+  `==` returns `0` and `!=` returns `1`. Ordering operators (`<`, `<=`, `>`, `>=`)
+  report a language error. For example, `1 != "1"` yields `1`.
 - Input accepts comma-separated values, with whitespace separators for legacy
   files. Nested containers require commas. Empty arrays, strings, lists, and
   zero-argument constructors are supported; invalid input reports its position.
