@@ -2,6 +2,37 @@ package main
 
 import "testing"
 
+func TestMixedTypesAreUnequalEvenInConstructors(t *testing.T) {
+	left := &SExpressionValue{Name: "A", Arguments: []Value{IntegerValue(1)}}
+	right := &SExpressionValue{Name: "A", Arguments: []Value{&StringValue{Bytes: []byte("1")}}}
+	for op, expected := range map[string]IntegerValue{"==": 0, "!=": 1} {
+		got, err := binaryValue(op, left, right)
+		if err != nil || got != expected {
+			t.Fatalf("%s returned %v, %v, want %v", op, got, err, expected)
+		}
+	}
+	if _, err := binaryValue("<", left, right); err == nil {
+		t.Fatal("expected mixed-type ordering to fail")
+	}
+	left.Arguments[0] = left
+	if _, err := binaryValue("!=", left, left); err == nil {
+		t.Fatal("expected cyclic comparison to fail")
+	}
+}
+
+func TestConcatenationCopiesRawBytes(t *testing.T) {
+	original := &StringValue{Bytes: []byte{255}}
+	result, err := binaryValue("+", original, IntegerValue(3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original.Bytes[0] = 'a'
+	text, ok := result.(*StringValue)
+	if !ok || string(text.Bytes) != "\xff3" {
+		t.Fatalf("expected an independent copy of the bytes, got %v", result)
+	}
+}
+
 func TestStringOutputReplacesInvalidUTF8Subparts(t *testing.T) {
 	cases := []struct {
 		name string

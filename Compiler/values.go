@@ -224,8 +224,8 @@ func binaryValue(op string, left, right Value) (Value, error) {
 		}
 	case "==", "!=", "<", "<=", ">", ">=":
 		comparison, err := compareValues(left, right, make(map[[2]Value]bool))
-		if op == "==" && err == errComparisonType {
-			return IntegerValue(0), nil
+		if err == errComparisonType && (op == "==" || op == "!=") {
+			return IntegerValue(boolToInt(op == "!=")), nil
 		}
 		if err != nil {
 			return nil, err
