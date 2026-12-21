@@ -8,8 +8,10 @@ import (
 type arm64Generator struct {
 	body, literals strings.Builder
 	scopes         []map[string]int
-	slots, depth   int
+	slots          int
 	initializing   bool
+	pending        []*arm64Expr
+	stack          arm64Stack
 }
 
 func EncodeDarwinARM64Assembly(code []Instr) (string, error) {
@@ -25,6 +27,7 @@ func EncodeDarwinARM64Assembly(code []Instr) (string, error) {
 	if len(g.scopes) != 1 {
 		return "", fmt.Errorf("unclosed local scope")
 	}
+	g.flushExpressions()
 	var asm strings.Builder
 	asm.WriteString(".text\n.globl _main\n.p2align 2\n_main:\n")
 	asm.WriteString("\tstp x29, x30, [sp, #-16]!\n\tmov x29, sp\n\tstr x19, [sp, #-16]!\n")
@@ -42,27 +45,46 @@ func EncodeDarwinARM64Assembly(code []Instr) (string, error) {
 	return asm.String(), nil
 }
 
-func (g *arm64Generator) local(name string, store bool) (string, error) {
+func (g *arm64Generator) local(name string, store bool) (int, error) {
 	for i := len(g.scopes) - 1; i >= 0; i-- {
 		if slot, ok := g.scopes[i][name]; ok {
-			return arm64LocalAddress(&g.body, slot), nil
+			return slot, nil
 		}
 		if g.initializing && store {
 			break
 		}
 	}
 	if !store || (!g.initializing && len(g.scopes) > 1) {
-		return "", fmt.Errorf("undefined variable %q", name)
+		return 0, fmt.Errorf("undefined variable %q", name)
 	}
 	slot := g.slots
 	g.slots++
 	g.scopes[len(g.scopes)-1][name] = slot
-	return arm64LocalAddress(&g.body, slot), nil
+	return slot, nil
 }
 
 func (g *arm64Generator) emit(pc int, in Instr) error {
 	b := &g.body
-	const pop = "\tldr x0, [sp], #16\n"
+	switch in.Op {
+	case "CONST":
+		g.pending = append(g.pending, &arm64Expr{op: "CONST", arg: in.Arg.(int), ershov: 1})
+		return nil
+	case "LD":
+		slot, err := g.local(in.Arg.(string), false)
+		if err != nil {
+			return err
+		}
+		g.pending = append(g.pending, &arm64Expr{op: "LD", arg: slot, ershov: 1})
+		return nil
+	case "BINOP":
+		mnemonic := map[string]string{"+": "add", "*": "mul", "-": "sub"}[in.Arg.(string)]
+		if mnemonic == "" {
+			return fmt.Errorf("--asm does not support operator %q", in.Arg)
+		}
+		return g.combine(mnemonic)
+	}
+
+	g.flushExpressions()
 	switch in.Op {
 	case "BLOCK":
 		if g.initializing {
@@ -83,11 +105,11 @@ func (g *arm64Generator) emit(pc int, in Instr) error {
 		}
 		g.scopes = g.scopes[:len(g.scopes)-1]
 		return nil
-	case "CONST":
-		arm64Immediate(b, "x0", uint64(uint32(in.Arg.(int)))<<1|1)
 	case "READ":
+		g.spillUntil(g.stack.depth)
 		b.WriteString("\tbl _rt_read\n")
 	case "STRING":
+		g.spillUntil(g.stack.depth)
 		text := in.Arg.(string)
 		fmt.Fprintf(&g.literals, "Lstr%d:\n", pc)
 		for i := 0; i < len(text); i++ {
@@ -97,50 +119,34 @@ func (g *arm64Generator) emit(pc int, in Instr) error {
 		fmt.Fprintf(b, "\tadrp x0, Lstr%d@PAGE\n\tadd x0, x0, Lstr%d@PAGEOFF\n", pc, pc)
 		arm64Immediate(b, "x1", uint64(len(text)))
 		b.WriteString("\tbl _rt_string\n")
-	case "LD":
-		addr, err := g.local(in.Arg.(string), false)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(b, "\tldr x0, %s\n", addr)
 	case "ST", "WRITE", "LENGTH":
-		if g.depth == 0 {
+		if g.stack.depth == 0 {
 			return fmt.Errorf("%s requires a value", in.Op)
 		}
-		b.WriteString(pop)
-		g.depth--
-		switch in.Op {
-		case "ST":
-			addr, err := g.local(in.Arg.(string), true)
+		reg := g.popRegister()
+		if in.Op == "ST" {
+			slot, err := g.local(in.Arg.(string), true)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(b, "\tstr x0, %s\n", addr)
+			fmt.Fprintf(b, "\tstr x%d, %s\n", reg, arm64LocalAddress(b, slot))
 			return nil
-		case "WRITE":
+		}
+		g.spillUntil(g.stack.depth)
+		if reg != 0 {
+			fmt.Fprintf(b, "\tmov x0, x%d\n", reg)
+		}
+		if in.Op == "WRITE" {
 			b.WriteString("\tbl _rt_write\n")
 			return nil
-		case "LENGTH":
-			b.WriteString("\tbl _rt_length\n")
 		}
-	case "BINOP":
-		mnemonic := map[string]string{"+": "add", "*": "mul", "-": "sub"}[in.Arg.(string)]
-		if mnemonic == "" {
-			return fmt.Errorf("--asm does not support operator %q", in.Arg)
-		}
-		if g.depth < 2 {
-			return fmt.Errorf("BINOP requires two values")
-		}
-		b.WriteString("\tldr x1, [sp], #16\n" + pop)
-		b.WriteString("\tand x2, x0, x1\n\ttbnz x2, #0, 1f\n\tbl _rt_bad_integer\n1:\n")
-		b.WriteString("\tlsr x0, x0, #1\n\tlsr x1, x1, #1\n")
-		fmt.Fprintf(b, "\t%s w0, w0, w1\n\tlsl x0, x0, #1\n\torr x0, x0, #1\n", mnemonic)
-		g.depth -= 2
+		b.WriteString("\tbl _rt_length\n")
 	default:
 		return fmt.Errorf("--asm does not support %s", in.Op)
 	}
-	b.WriteString("\tstr x0, [sp, #-16]!\n")
-	g.depth++
+	if reg := g.pushRegister(); reg != 0 {
+		fmt.Fprintf(b, "\tmov x%d, x0\n", reg)
+	}
 	return nil
 }
 
